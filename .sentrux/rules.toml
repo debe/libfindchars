@@ -4,10 +4,11 @@ max_cc = 25              # Max cyclomatic complexity per function
 max_fn_lines = 100       # Max function length in lines
 no_god_files = true
 
+# Order 0 is the top: a layer may import those with a higher order.
 [[layers]]
 name = "java-core"
 paths = ["java/libfindchars/src/main/java/**/*"]
-order = 0
+order = 2
 
 [[layers]]
 name = "java-csv"
@@ -17,17 +18,17 @@ order = 1
 [[layers]]
 name = "java-examples"
 paths = ["java/libfindchars-examples/src/main/java/**/*"]
-order = 2
+order = 0
 
 [[layers]]
 name = "java-bench"
 paths = ["java/libfindchars-bench/src/main/java/**/*"]
-order = 2
+order = 0
 
 [[layers]]
 name = "rust-core"
 paths = ["rust/findchars/src/**/*"]
-order = 0
+order = 2
 
 [[layers]]
 name = "rust-csv"
@@ -37,12 +38,12 @@ order = 1
 [[layers]]
 name = "rust-examples"
 paths = ["rust/findchars-examples/examples/**/*"]
-order = 2
+order = 0
 
 [[layers]]
 name = "rust-bench"
 paths = ["rust/findchars-bench/benches/**/*"]
-order = 2
+order = 0
 
 [[boundaries]]
 from = "java/libfindchars/src/main/java/**/*"
