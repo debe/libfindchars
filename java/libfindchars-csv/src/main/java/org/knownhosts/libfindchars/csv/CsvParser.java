@@ -5,337 +5,202 @@ import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.channels.FileChannel;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
+import java.util.Arrays;
 
-import org.knownhosts.libfindchars.api.FindEngine;
-import org.knownhosts.libfindchars.api.MatchStorage;
-import org.knownhosts.libfindchars.api.MatchView;
-import org.knownhosts.libfindchars.generator.CompilationMode;
-import org.knownhosts.libfindchars.generator.Utf8EngineBuilder;
+import org.knownhosts.libfindchars.Engine;
+import org.knownhosts.libfindchars.Matches;
 
-/**
- * SIMD-accelerated CSV parser using libfindchars VPA framework.
- *
- * <p>Two-phase architecture:
- * <ol>
- *   <li><b>SIMD scan + filter</b>: The engine detects {@code ,} {@code "} {@code \n} {@code \r}
- *       via SIMD, and the {@link CsvQuoteFilter} zeros out structural characters
- *       inside quoted regions using vectorized prefix XOR.</li>
- *   <li><b>Match walker</b>: A simple linear scan over filtered matches — every comma is
- *       a field boundary, every newline is a row boundary. No state machine needed.</li>
- * </ol>
- *
- * <pre>{@code
- * var parser = CsvParser.builder().delimiter(',').quote('"').hasHeader(true).build();
- * try (var arena = Arena.ofConfined()) {
- *     var result = parser.parse(Path.of("data.csv"), arena);
- *     for (int i = 0; i < result.rowCount(); i++) {
- *         System.out.println(result.row(i).get(0));
- *     }
- * }
- * }</pre>
- */
+/// A configured CSV parser. Build it once; share it between threads.
+///
+/// ```java
+/// CsvParser parser = CsvParser.builder().header(true).build();
+/// Csv csv = parser.parse(bytes);
+///
+/// int price = csv.column("price").orElseThrow();
+/// for (Csv.Row row : csv) {
+///     System.out.println(row.get(price));
+/// }
+/// ```
+///
+/// Rules:
+///
+/// - Follows RFC 4180. Rows end with LF, CRLF or CR; the last one may lack it.
+/// - Rows may have different lengths. An empty line is a row with one empty
+///   field.
+/// - A quote anywhere toggles quoting, so put quotes only around whole fields
+///   and double them inside. There is no backslash escape.
+/// - Parsing never fails. A quote that is never closed makes the rest of the
+///   input one field.
+/// - Never needs z3. Start java with `--add-modules jdk.incubator.vector`.
 public final class CsvParser {
 
-    private final FindEngine engine;
-    private final byte quoteLit;
-    private final byte delimLit;
-    private final byte newlineLit;
-    private final byte crLit;
-    private final byte quoteChar;
-    private final boolean hasHeader;
+    // Targets, in the order in which `build` declares them.
+    private static final int QUOTE = 0;
+    private static final int DELIMITER = 1;
+    private static final int LF = 2;
+    private static final int CR = 3;
 
-    private final CsvToken[] literalToToken;
-    private static final MatchStorage EMPTY_STORAGE = new MatchStorage(0, 0);
-    private MatchStorage storage;
+    private final Engine engine;
+    private final byte quote;
+    private final boolean header;
 
-    private CsvParser(FindEngine engine, byte quoteLit, byte delimLit,
-                      byte newlineLit, byte crLit, byte quoteChar,
-                      boolean hasHeader) {
+    private CsvParser(Engine engine, byte quote, boolean header) {
         this.engine = engine;
-        this.quoteLit = quoteLit;
-        this.delimLit = delimLit;
-        this.newlineLit = newlineLit;
-        this.crLit = crLit;
-        this.quoteChar = quoteChar;
-        this.hasHeader = hasHeader;
-
-        // Pre-build literal-byte → CsvToken lookup table (256 entries, indexed by unsigned byte)
-        this.literalToToken = new CsvToken[256];
-        literalToToken[quoteLit & 0xFF] = CsvToken.QUOTE;
-        literalToToken[delimLit & 0xFF] = CsvToken.DELIMITER;
-        literalToToken[newlineLit & 0xFF] = CsvToken.NEWLINE;
-        literalToToken[crLit & 0xFF] = CsvToken.CR;
+        this.quote = quote;
+        this.header = header;
     }
 
-    /** Internal constructor sharing the parent's immutable lookup table. */
-    private CsvParser(FindEngine engine, byte quoteLit, byte delimLit,
-                      byte newlineLit, byte crLit, byte quoteChar,
-                      boolean hasHeader, CsvToken[] literalToToken) {
-        this.engine = engine;
-        this.quoteLit = quoteLit;
-        this.delimLit = delimLit;
-        this.newlineLit = newlineLit;
-        this.crLit = crLit;
-        this.quoteChar = quoteChar;
-        this.hasHeader = hasHeader;
-        this.literalToToken = literalToToken;
-    }
-
+    /// Starts a configuration: comma, double quote, no header.
+    ///
+    /// @return a builder
     public static Builder builder() {
         return new Builder();
     }
 
-    /**
-     * Returns a new CsvParser sharing this instance's compiled engine but with
-     * fresh (unallocated) storage. <b>Not thread-safe</b>: the original and
-     * returned parser must not be used concurrently because the engine is not
-     * thread-safe.
-     *
-     * <p>Useful for benchmarking single-parse cost without storage-reuse effects.
-     */
-    public CsvParser newInstance() {
-        return new CsvParser(engine, quoteLit, delimLit, newlineLit, crLit, quoteChar, hasHeader, literalToToken);
-    }
-
-    /**
-     * Zero-allocation scan: returns a {@link CsvMatchView} over the engine's
-     * flat arrays. The consumer iterates token types and positions directly —
-     * no CsvRow/CsvField objects are created.
-     *
-     * <p>The returned view shares this parser's internal storage. A subsequent
-     * call to {@code scan()} or {@code parse()} on the same parser instance
-     * invalidates any previously returned view. Consume the view before the
-     * next call, or use {@link #newInstance()} for an independent parser.
-     */
-    public CsvMatchView scan(MemorySegment data) {
-        long dataSize = data.byteSize();
-        if (dataSize == 0) {
-            return new CsvMatchView(new MatchView(0),
-                    EMPTY_STORAGE, literalToToken, newlineLit);
-        }
-        var matchStorage = getOrCreateStorage(dataSize);
-        var view = engine.find(data, matchStorage);
-        return new CsvMatchView(view, matchStorage, literalToToken, newlineLit);
-    }
-
-    /**
-     * Zero-allocation scan from byte array. No padding required —
-     * the engine handles sub-vector-width inputs internally.
-     */
-    public CsvMatchView scan(byte[] data) {
-        return scan(MemorySegment.ofArray(data));
-    }
-
-    /**
-     * Parse CSV data from a MemorySegment. Zero-copy: the returned CsvResult
-     * holds field boundaries as offsets into the original segment.
-     *
-     * <p>Unlike {@link #scan}, the returned result is independent of this
-     * parser's internal storage and remains valid across subsequent calls.
-     */
-    public CsvResult parse(MemorySegment data) {
-        long dataSize = data.byteSize();
-        if (dataSize == 0) {
-            return CsvResult.empty();
-        }
-
-        var matchStorage = getOrCreateStorage(dataSize);
-        var view = engine.find(data, matchStorage);
-        return walkMatches(data, view, matchStorage, dataSize);
-    }
-
-    /** Parse CSV data from a byte array. */
-    public CsvResult parse(byte[] data) {
+    /// Splits `data` into rows and fields.
+    ///
+    /// @param data the whole input; the result refers to it, so do not change it
+    /// @return the parsed input
+    public Csv parse(byte[] data) {
         return parse(MemorySegment.ofArray(data));
     }
 
-    /**
-     * Memory-map a file and parse it. The caller controls the Arena lifetime —
-     * the CsvResult remains valid as long as the Arena is open.
-     */
-    public CsvResult parse(Path path, Arena arena) throws IOException {
-        try (var channel = FileChannel.open(path, StandardOpenOption.READ)) {
-            long size = channel.size();
-            var mapped = channel.map(FileChannel.MapMode.READ_ONLY, 0, size, arena);
-            return parse(mapped);
+    /// Splits `data` into rows and fields.
+    ///
+    /// @param data the whole input; it must stay valid while the result is used
+    /// @return the parsed input
+    public Csv parse(MemorySegment data) {
+        return parse(data, new Matches((int) Math.min(data.byteSize() / 8 + 64, 1 << 28)));
+    }
+
+    /// Memory-maps a file and splits it into rows and fields.
+    ///
+    /// @param file  the file
+    /// @param arena the result can be used until this arena is closed
+    /// @return the parsed file
+    /// @throws IOException if the file cannot be mapped
+    public Csv parse(Path file, Arena arena) throws IOException {
+        try (var channel = FileChannel.open(file)) {
+            return parse(channel.map(FileChannel.MapMode.READ_ONLY, 0, channel.size(), arena));
         }
     }
 
-    /**
-     * Returns the lazily-initialized {@link MatchStorage} for this parser.
-     * The initial capacity is a 25% estimate of {@code dataSize}; the engine
-     * grows the buffers incrementally if actual match count exceeds this.
-     * Subsequent calls reuse the same (possibly already-grown) storage,
-     * so the estimate only matters for the very first parse.
-     */
-    private MatchStorage getOrCreateStorage(long dataSize) {
-        if (storage == null) {
-            storage = new MatchStorage(
-                    (int) Math.min(dataSize / 4, Integer.MAX_VALUE - 64), 64);
-        }
-        return storage;
-    }
-
-    private CsvResult walkMatches(MemorySegment data, MatchView view,
-                                   MatchStorage storage, long dataSize) {
-        int matchCount = view.size();
-        byte[] litBuf = storage.getLiteralBuffer();
-        long[] posBuf = storage.getPositionsBuffer();
-
-        // Count row terminators to pre-size rowFieldOffset.  For CRLF data both
-        // the CR and LF are counted, so rowCapacity may be up to 2x the actual row
-        // count — a harmless over-allocation that avoids a look-ahead in this pre-scan.
-        int rowCapacity = 1;
-        for (int i = 0; i < matchCount; i++) {
-            if (litBuf[i] == newlineLit || litBuf[i] == crLit) rowCapacity++;
-        }
-
-        // Upper bound: every match could be a delimiter or newline (quote matches
-        // inflate matchCount but never produce fields).  +1 for the trailing field.
-        int fieldCapacity = matchCount + 1;
-        long[] fieldStarts = new long[fieldCapacity];
-        long[] fieldEnds = new long[fieldCapacity];
-        byte[] fieldFlags = new byte[fieldCapacity];
-        int[] rowFieldOffset = new int[rowCapacity + 1];
-
-        int fieldCount = 0;
+    /// Splits `data` into rows and fields, with reusable working memory. Use
+    /// this to parse many inputs.
+    ///
+    /// @param data    the whole input; it must stay valid while the result is used
+    /// @param matches working memory; can be reused as soon as this returns
+    /// @return the parsed input
+    public Csv parse(MemorySegment data, Matches matches) {
+        engine.find(data, matches);
+        int count = matches.size();
+        long[] starts = new long[count + 2];
+        int[] rows = new int[16];
+        int fields = 0;
         int rowCount = 0;
-        long fieldStart = 0;
-        boolean fieldIsQuoted = false;
-
-        for (int m = 0; m < matchCount; m++) {
-            long pos = posBuf[m];
-            byte lit = litBuf[m];
-
-            if (lit == quoteLit) {
-                if (pos == fieldStart) {
-                    fieldIsQuoted = true;
+        long start = 0;
+        for (int i = 0; i < count; i++) {
+            int target = matches.target(i);
+            if (target == QUOTE) {
+                continue;
+            }
+            long position = matches.position(i);
+            // The LF of a CRLF ends the row.
+            if (target == CR && i + 1 < count && matches.target(i + 1) == LF
+                    && matches.position(i + 1) == position + 1) {
+                continue;
+            }
+            starts[fields++] = start;
+            start = position + 1;
+            if (target != DELIMITER) {
+                if (rowCount + 2 >= rows.length) {
+                    rows = Arrays.copyOf(rows, 2 * rows.length);
                 }
-            } else if (lit == delimLit) {
-                fieldStarts[fieldCount] = fieldStart;
-                fieldEnds[fieldCount] = pos;
-                fieldFlags[fieldCount] = fieldIsQuoted ? (byte) 1 : 0;
-                fieldCount++;
-                fieldStart = pos + 1;
-                fieldIsQuoted = false;
-            } else if (lit == newlineLit) {
-                long fieldEnd = pos;
-                if (m > 0 && litBuf[m - 1] == crLit && posBuf[m - 1] == pos - 1) {
-                    fieldEnd = pos - 1;
-                }
-                fieldStarts[fieldCount] = fieldStart;
-                fieldEnds[fieldCount] = fieldEnd;
-                fieldFlags[fieldCount] = fieldIsQuoted ? (byte) 1 : 0;
-                fieldCount++;
-                rowFieldOffset[rowCount + 1] = fieldCount;
-                rowCount++;
-                fieldStart = pos + 1;
-                fieldIsQuoted = false;
-            } else if (lit == crLit) {
-                if (m + 1 < matchCount && litBuf[m + 1] == newlineLit
-                        && posBuf[m + 1] == pos + 1) {
-                    continue; // CRLF: skip CR, LF will close the row
-                }
-                fieldStarts[fieldCount] = fieldStart;
-                fieldEnds[fieldCount] = pos;
-                fieldFlags[fieldCount] = fieldIsQuoted ? (byte) 1 : 0;
-                fieldCount++;
-                rowFieldOffset[rowCount + 1] = fieldCount;
-                rowCount++;
-                fieldStart = pos + 1;
-                fieldIsQuoted = false;
+                rows[++rowCount] = fields;
             }
         }
-
-        // Handle final field (no trailing newline)
-        if (fieldStart <= dataSize
-                && (fieldCount > rowFieldOffset[rowCount] || fieldStart < dataSize)) {
-            fieldStarts[fieldCount] = fieldStart;
-            fieldEnds[fieldCount] = dataSize;
-            fieldFlags[fieldCount] = fieldIsQuoted ? (byte) 1 : 0;
-            fieldCount++;
-            rowFieldOffset[rowCount + 1] = fieldCount;
-            rowCount++;
+        // A last row without line ending. It exists if it has any byte, or if a
+        // delimiter announced another field.
+        if (start < data.byteSize() || fields > rows[rowCount]) {
+            starts[fields++] = start;
+            rows[++rowCount] = fields;
+            start = data.byteSize() + 1;
         }
-
-        // Extract headers if configured
-        String[] headers = null;
-        int dataRowStart = 0;
-        if (hasHeader && rowCount > 0) {
-            int hStart = rowFieldOffset[0];
-            int hEnd = rowFieldOffset[1];
-            headers = new String[hEnd - hStart];
-            for (int c = 0; c < headers.length; c++) {
-                int fi = hStart + c;
-                headers[c] = new CsvField(fieldStarts[fi], fieldEnds[fi],
-                        fieldFlags[fi] != 0, quoteChar).value(data);
-            }
-            dataRowStart = 1;
-        }
-
-        return new CsvResult(data, fieldStarts, fieldEnds, fieldFlags,
-                rowFieldOffset, rowCount, dataRowStart, headers, quoteChar);
+        starts[fields] = start;
+        return new Csv(data, starts, rows, rowCount, header && rowCount > 0 ? 1 : 0, quote);
     }
 
+    /// Configures a [CsvParser].
     public static final class Builder {
-        private int delimiter = ',';
-        private int quote = '"';
-        private boolean hasHeader = false;
-        private CompilationMode compilationMode;
 
-        private Builder() {}
+        private byte delimiter = ',';
+        private byte quote = '"';
+        private boolean header;
+        private int vectorBits;
 
-        public Builder delimiter(int delimiter) {
-            this.delimiter = delimiter;
+        private Builder() {
+        }
+
+        /// Sets the ASCII character between fields. Default: `,`.
+        ///
+        /// @param delimiter the character
+        /// @return this builder
+        public Builder delimiter(char delimiter) {
+            this.delimiter = ascii(delimiter);
             return this;
         }
 
-        public Builder quote(int quote) {
-            this.quote = quote;
+        /// Sets the ASCII character around quoted fields. Default: `"`.
+        ///
+        /// @param quote the character
+        /// @return this builder
+        public Builder quote(char quote) {
+            this.quote = ascii(quote);
             return this;
         }
 
-        public Builder hasHeader(boolean hasHeader) {
-            this.hasHeader = hasHeader;
+        /// Sets whether the first row holds column names. Default: `false`.
+        ///
+        /// @param header whether it does
+        /// @return this builder
+        public Builder header(boolean header) {
+            this.header = header;
             return this;
         }
 
-        /**
-         * Set the compilation mode for the underlying engine.
-         *
-         * @see CompilationMode
-         */
-        public Builder compilationMode(CompilationMode compilationMode) {
-            this.compilationMode = compilationMode;
+        /// Forces a vector size, for tests. The default is the best for this CPU.
+        ///
+        /// @param bits 128, 256 or 512
+        /// @return this builder
+        public Builder vectorBits(int bits) {
+            this.vectorBits = bits;
             return this;
         }
 
-        public CsvParser build() {
-            var engineBuilder = Utf8EngineBuilder.builder()
-                    .codepoints("quote", quote)
-                    .codepoints("delim", delimiter)
-                    .codepoints("lf", '\n')
-                    .codepoints("cr", '\r');
-            if (compilationMode == CompilationMode.AOT) {
-                engineBuilder.chunkFilter(CsvQuoteFilter.INSTANCE, "quote");
-            } else {
-                engineBuilder.chunkFilter(CsvQuoteFilter.class, "quote");
+        private static byte ascii(char c) {
+            if (c >= 0x80) {
+                throw new IllegalArgumentException("not an ASCII character: '" + c + "'");
             }
-            if (compilationMode != null) engineBuilder.compilationMode(compilationMode);
-            var result = engineBuilder.build();
+            return (byte) c;
+        }
 
-            var engine = result.engine();
-            var literals = result.literals();
-
-            return new CsvParser(
-                    engine,
-                    literals.get("quote"),
-                    literals.get("delim"),
-                    literals.get("lf"),
-                    literals.get("cr"),
-                    (byte) quote,
-                    hasHeader);
+        /// Builds the parser.
+        ///
+        /// @return the parser
+        /// @throws org.knownhosts.libfindchars.BuildException
+        ///         if delimiter, quote, CR and LF are not all different, or if
+        ///         the Vector API is not enabled
+        public CsvParser build() {
+            var engine = Engine.builder()
+                    .bytes("quote", quote)
+                    .bytes("delimiter", delimiter)
+                    .bytes("lf", "\n")
+                    .bytes("cr", "\r")
+                    .suppressQuoted("quote");
+            if (vectorBits != 0) {
+                engine.vectorBits(vectorBits);
+            }
+            return new CsvParser(engine.build(), quote, header);
         }
     }
 }

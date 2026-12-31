@@ -1,236 +1,256 @@
-use std::collections::HashMap;
+//! The engine and its builder.
 
-use crate::vpa;
+use std::ops::RangeInclusive;
+use std::sync::Arc;
 
-/// Result of building an engine via [`EngineBuilder`](crate::EngineBuilder).
-pub struct BuildResult {
-    /// The detection engine, ready for `find()` calls.
-    pub engine: FindEngine,
-    /// Mapping from target name to assigned literal byte.
-    pub literals: HashMap<String, u8>,
-}
+use crate::Matches;
+use crate::error::BuildError;
+use crate::filter::{ChunkFilter, Filter};
+use crate::kernel::{self, Backend};
+use crate::plan::{Group, Needs, Plan};
+use crate::solve::Solver;
+use crate::tables::Tables;
+use crate::target::{Kind, Target, TargetId, validate};
 
-/// Internal engine configuration produced by the builder.
-#[allow(dead_code)]
-pub(crate) struct EngineData {
-    // --- Per-group shuffle data (flat across all rounds) ---
-    /// Per-group low-nibble LUTs (16 entries each).
-    pub low_luts: Vec<[u8; 16]>,
-    /// Per-group high-nibble LUTs (16 entries each).
-    pub high_luts: Vec<[u8; 16]>,
-    /// Per-group clean LUTs: maps non-literal AND results to zero.
-    /// Scalar backend uses this (256-entry table).
-    pub clean_luts: Vec<[u8; 256]>,
-    /// Per-group literal byte values (for SIMD compare-and-blend clean step).
-    pub group_literals: Vec<Vec<u8>>,
-
-    // --- Pre-broadcast SIMD vectors (built at engine construction) ---
-    /// Per-group: low LUT replicated to 64 bytes (4x16) for AVX-512 vpermb.
-    pub low_luts_512: Vec<[u8; 64]>,
-    /// Per-group: high LUT replicated to 64 bytes.
-    pub high_luts_512: Vec<[u8; 64]>,
-    /// Per-group: 64-byte clean LUT for AVX-512 vpermb.
-    /// Index by (raw AND result & 0x3F) → literal value or 0.
-    pub clean_luts_512: Vec<[u8; 64]>,
-    /// Pre-broadcast range vectors: (lower_64, upper_64, lit_64).
-    pub ranges_512: Vec<([u8; 64], [u8; 64], [u8; 64])>,
-
-    // --- Round mapping ---
-    /// Start index in the flat group arrays for each round.
-    pub round_group_start: Vec<usize>,
-    /// Number of groups in each round.
-    pub round_group_count: Vec<usize>,
-    /// Total number of detection rounds (1 for ASCII-only, 2-4 for multi-byte).
-    pub max_rounds: usize,
-
-    // --- Multi-byte charspecs ---
-    /// Per-charspec: expected literal byte in each round.
-    pub charspec_round_lits: Vec<Vec<u8>>,
-    /// Per-charspec: byte length (2, 3, or 4).
-    pub charspec_byte_lens: Vec<usize>,
-    /// Per-charspec: literal byte output when all rounds match.
-    pub charspec_final_lits: Vec<u8>,
-
-    // --- Range operations ---
-    /// Range operations: (lower bound, upper bound, literal byte).
-    pub ranges: Vec<(u8, u8, u8)>,
-
-    // --- Filter ---
-    /// Chunk filter function (no-op by default).
-    pub filter_fn: vpa::FilterFn,
-    /// Filter literal bindings.
-    pub filter_literals: vpa::FilterLiterals,
-    /// Inline SIMD filter for AVX-512 (bypasses scalar callback).
-    pub inline_filter: InlineFilter,
-
-    // --- Platform ---
-    /// Logical vector byte size for this engine.
-    pub vector_byte_size: usize,
-}
-
-/// Inline SIMD filter — dispatched inside the AVX-512 chunk loop.
-/// Avoids the store→callback→reload roundtrip of the generic FilterFn path.
-#[derive(Debug, Clone, Copy)]
-pub enum InlineFilter {
-    /// No filter.
-    None,
-    /// CSV quote filter: prefix XOR toggle, zero structural chars inside quotes.
-    CsvQuote { quote_lit: u8 },
-}
-
-/// Type alias for the find function pointer.
-pub(crate) type FindFn = fn(&EngineData, &[u8], &mut MatchStorage) -> usize;
-
-/// SIMD character detection engine.
+/// Finds all configured targets in byte slices.
 ///
-/// Detects configured characters in byte sequences and returns their positions.
-/// Created via [`EngineBuilder`](crate::EngineBuilder).
-///
-/// # Thread Safety
-///
-/// A single engine instance must not be called concurrently from multiple threads.
-/// The engine maintains mutable internal state (decode buffers, filter state).
-/// Create separate instances for parallel use.
-pub struct FindEngine {
-    pub(crate) data: EngineData,
-    find_fn: FindFn,
+/// Create one with [`Engine::builder`]. Building may take milliseconds to
+/// seconds, so build once and reuse it. An engine is immutable: share it
+/// between threads, and clone it cheaply (clones share their tables).
+#[derive(Clone)]
+pub struct Engine {
+    inner: Arc<Inner>,
 }
 
-impl FindEngine {
-    pub(crate) fn new(data: EngineData, find_fn: FindFn) -> Self {
-        Self { data, find_fn }
+struct Inner {
+    plan: Plan,
+    backend: Backend,
+    names: Vec<String>,
+}
+
+impl Engine {
+    /// Starts a configuration.
+    pub fn builder() -> EngineBuilder {
+        EngineBuilder::default()
     }
 
-    /// Set the inline SIMD filter (for AVX-512 fast path).
-    pub fn set_inline_filter(&mut self, filter: InlineFilter) {
-        self.data.inline_filter = filter;
-    }
-
-    /// Scan `data` for configured characters, writing matches into `storage`.
+    /// Finds every match in `data`, in ascending order of position.
     ///
-    /// Returns an immutable view over the matches found.
-    /// Previous results in `storage` are overwritten.
-    pub fn find<'s>(&self, data: &[u8], storage: &'s mut MatchStorage) -> MatchView<'s> {
-        storage.clear();
-        let count = (self.find_fn)(&self.data, data, storage);
-        MatchView {
-            storage,
-            len: count,
-        }
-    }
-}
-
-/// Auto-growing dual-buffer storage for match results.
-///
-/// Holds parallel arrays of match positions (`u32`) and literal identifiers (`u8`).
-/// Reusable across `find()` calls — the engine overwrites previous results.
-pub struct MatchStorage {
-    pub(crate) positions: Vec<u32>,
-    pub(crate) literals: Vec<u8>,
-}
-
-impl MatchStorage {
-    /// Create storage with the given initial capacity.
-    pub fn new(capacity: usize) -> Self {
-        Self {
-            positions: Vec::with_capacity(capacity),
-            literals: Vec::with_capacity(capacity),
-        }
+    /// Replaces the contents of `matches` and returns it for convenience.
+    /// `data` may be any bytes. Text is expected to be UTF-8 but is not
+    /// validated: a character matches exactly where its UTF-8 bytes occur.
+    #[doc(alias = "scan")]
+    pub fn find<'m>(&self, data: &[u8], matches: &'m mut Matches) -> &'m Matches {
+        let Inner { plan, backend, .. } = &*self.inner;
+        // SAFETY: `build` checked that the CPU supports `backend`, and built
+        // `plan` for its width.
+        unsafe { kernel::find(*backend, plan, data, matches) };
+        matches
     }
 
-    /// Ensure capacity for at least `additional` more entries beyond current length.
-    #[inline]
-    pub fn ensure_capacity(&mut self, additional: usize) {
-        self.positions.reserve(additional);
-        self.literals.reserve(additional);
+    /// The target with this name.
+    #[doc(alias = "literals")]
+    pub fn target(&self, name: &str) -> Option<TargetId> {
+        let index = self.inner.names.iter().position(|n| n == name)?;
+        Some(TargetId::new(index))
     }
 
-    /// Push a match (position + literal) into storage.
-    #[inline]
-    pub fn push(&mut self, position: u32, literal: u8) {
-        self.positions.push(position);
-        self.literals.push(literal);
-    }
-
-    /// Clear all matches, keeping allocated capacity.
-    #[inline]
-    pub fn clear(&mut self) {
-        self.positions.clear();
-        self.literals.clear();
-    }
-
-    /// Number of matches currently stored.
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.positions.len()
-    }
-
-    /// Whether storage is empty.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.positions.is_empty()
-    }
-
-    /// Access the positions buffer directly.
-    #[inline]
-    pub fn positions(&self) -> &[u32] {
-        &self.positions
-    }
-
-    /// Access the literals buffer directly.
-    #[inline]
-    pub fn literals(&self) -> &[u8] {
-        &self.literals
-    }
-}
-
-/// Immutable view over the results of a single `find()` call.
-///
-/// Provides indexed access to match positions and literal identifiers
-/// stored in the associated [`MatchStorage`].
-pub struct MatchView<'a> {
-    storage: &'a MatchStorage,
-    len: usize,
-}
-
-impl MatchView<'_> {
-    /// Number of matches found.
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    /// Whether no matches were found.
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len == 0
-    }
-
-    /// Byte offset of the match at `index`.
+    /// The name of a target of this engine.
     ///
     /// # Panics
-    /// Panics if `index >= len()`.
-    #[inline]
-    pub fn position(&self, index: usize) -> u32 {
-        assert!(
-            index < self.len,
-            "index {index} out of bounds (len {})",
-            self.len
-        );
-        self.storage.positions[index]
+    /// Panics if `target` belongs to an engine with more targets.
+    pub fn name(&self, target: TargetId) -> &str {
+        &self.inner.names[target.index()]
     }
 
-    /// Literal identifier of the match at `index`.
+    /// Number of targets.
+    pub fn target_count(&self) -> usize {
+        self.inner.names.len()
+    }
+
+    /// The backend this engine runs on.
+    pub fn backend(&self) -> Backend {
+        self.inner.backend
+    }
+
+    /// Number of shuffle groups, over all rounds. Fewer is faster.
+    pub fn group_count(&self) -> usize {
+        self.inner.plan.rounds.iter().map(Vec::len).sum()
+    }
+}
+
+impl std::fmt::Debug for Engine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Engine")
+            .field("targets", &self.inner.names)
+            .field("backend", &self.inner.backend)
+            .field("groups", &self.group_count())
+            .finish()
+    }
+}
+
+/// Configures an [`Engine`].
+///
+/// Declare each target with a name. Its [`TargetId`] is its position: 0 for the
+/// first, 1 for the next. Targets must not overlap, so every match has exactly
+/// one target. Mistakes are reported by [`build`](Self::build).
+#[doc(alias = "Utf8EngineBuilder")]
+#[derive(Default)]
+#[must_use = "call build() to get an engine"]
+pub struct EngineBuilder {
+    targets: Vec<Target>,
+    backend: Option<Backend>,
+    filter: Option<FilterSpec>,
+    tables: Option<Tables>,
+}
+
+enum FilterSpec {
+    Quotes(String),
+    Custom(Box<dyn ChunkFilter>),
+}
+
+impl EngineBuilder {
+    fn target(mut self, name: &str, kind: Kind) -> Self {
+        self.targets.push(Target {
+            name: name.to_owned(),
+            kind,
+        });
+        self
+    }
+
+    /// Any of these ASCII bytes, all reported as the same target.
     ///
-    /// # Panics
-    /// Panics if `index >= len()`.
-    #[inline]
-    pub fn literal(&self, index: usize) -> u8 {
-        assert!(
-            index < self.len,
-            "index {index} out of bounds (len {})",
-            self.len
-        );
-        self.storage.literals[index]
+    /// Accepts byte strings: `.bytes("space", b" \t\r\n")`.
+    #[doc(alias = "codepoints")]
+    pub fn bytes(self, name: &str, bytes: impl AsRef<[u8]>) -> Self {
+        let mut bytes = bytes.as_ref().to_vec();
+        bytes.sort_unstable();
+        bytes.dedup();
+        self.target(name, Kind::Bytes(bytes))
+    }
+
+    /// One character, ASCII or not, reported at its first UTF-8 byte.
+    #[doc(alias = "codepoint")]
+    pub fn char(self, name: &str, c: char) -> Self {
+        self.target(name, Kind::Char(c))
+    }
+
+    /// Every byte in an inclusive range, such as `b'0'..=b'9'`.
+    ///
+    /// Compared as unsigned bytes, so it may include values from 0x80. This is
+    /// a range of *bytes*, not of characters.
+    pub fn range(self, name: &str, range: RangeInclusive<u8>) -> Self {
+        self.target(name, Kind::Range(*range.start(), *range.end()))
+    }
+
+    /// Drops all matches between pairs of the target `quote`.
+    ///
+    /// The quotes themselves are kept. A doubled quote closes and reopens, so
+    /// CSV's `""` works. Backslash escapes are not recognised.
+    ///
+    /// ```
+    /// # fn main() -> Result<(), findchars::BuildError> {
+    /// let engine = findchars::Engine::builder()
+    ///     .bytes("quote", b"\"")
+    ///     .bytes("comma", b",")
+    ///     .suppress_quoted("quote")
+    ///     .build()?;
+    /// let mut matches = findchars::Matches::new();
+    /// engine.find(br#"a,"b,c",d"#, &mut matches);
+    /// assert_eq!(matches.positions(), [1, 2, 6, 7]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn suppress_quoted(mut self, quote: &str) -> Self {
+        self.filter = Some(FilterSpec::Quotes(quote.to_owned()));
+        self
+    }
+
+    /// Installs a custom [`ChunkFilter`]. Replaces an earlier filter.
+    #[doc(alias = "chunk_filter")]
+    pub fn filter(mut self, filter: impl ChunkFilter + 'static) -> Self {
+        self.filter = Some(FilterSpec::Custom(Box::new(filter)));
+        self
+    }
+
+    /// Forces a backend, mainly for tests. The default is the fastest one.
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+
+    /// Uses saved [`Tables`] instead of solving, so that z3 is not needed.
+    pub fn tables(mut self, tables: Tables) -> Self {
+        self.tables = Some(tables);
+        self
+    }
+
+    /// Solves this configuration for every vector width, for saving.
+    ///
+    /// # Errors
+    /// Like [`build`](Self::build).
+    pub fn solve_tables(&self) -> Result<Tables, BuildError> {
+        validate(&self.targets)?;
+        Tables::solve(&Needs::new(&self.targets))
+    }
+
+    /// Builds the engine.
+    ///
+    /// Small configurations are constructed directly: up to 4 single bytes on
+    /// Arm, 5 with AVX2 and 6 with AVX-512. A byte set counts once for every
+    /// rectangle it forms in the [ASCII table], so `b" \t\r\n"` counts twice.
+    /// Larger configurations run the `z3` executable, unless
+    /// [`tables`](Self::tables) are given. If your program must build on every
+    /// CPU without z3, stay within the limit for Arm or save tables.
+    ///
+    /// [ASCII table]: https://debe.github.io/libfindchars/how-it-works/
+    ///
+    /// # Errors
+    /// Returns a [`BuildError`] when the configuration is invalid, when it needs
+    /// z3 and none is installed, or when saved tables do not fit.
+    pub fn build(self) -> Result<Engine, BuildError> {
+        validate(&self.targets)?;
+        let backend = self.backend.unwrap_or_else(Backend::detect);
+        if !backend.is_supported() {
+            return Err(BuildError::UnsupportedBackend { backend });
+        }
+        let filter = match self.filter {
+            None => Filter::None,
+            Some(FilterSpec::Custom(filter)) => Filter::Custom(filter),
+            Some(FilterSpec::Quotes(name)) => {
+                match self.targets.iter().position(|t| t.name == name) {
+                    Some(index) => Filter::Quotes(TargetId::new(index).lane()),
+                    None => return Err(BuildError::UnknownTarget { name }),
+                }
+            }
+        };
+
+        let width = backend.width();
+        let needs = Needs::new(&self.targets);
+        let solved;
+        let rounds = match &self.tables {
+            Some(tables) => tables.select(width, &needs)?,
+            None => {
+                solved = needs.solve(width, &mut Solver::default())?;
+                &solved
+            }
+        };
+        let plan = Plan {
+            width,
+            rounds: rounds
+                .iter()
+                .map(|groups| groups.iter().map(|g| Group::new(width, g)).collect())
+                .collect(),
+            chars: needs.chars,
+            ranges: needs.ranges,
+            filter,
+        };
+        Ok(Engine {
+            inner: Arc::new(Inner {
+                plan,
+                backend,
+                names: self.targets.into_iter().map(|t| t.name).collect(),
+            }),
+        })
     }
 }

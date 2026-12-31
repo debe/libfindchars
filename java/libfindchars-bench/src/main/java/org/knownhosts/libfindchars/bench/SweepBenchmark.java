@@ -9,14 +9,10 @@ import java.util.regex.Pattern;
 
 import static org.knownhosts.libfindchars.bench.BenchDataGenerator.*;
 
-import org.knownhosts.libfindchars.api.FindEngine;
-import org.knownhosts.libfindchars.api.MatchStorage;
-import org.knownhosts.libfindchars.generator.Utf8EngineBuilder;
+import org.knownhosts.libfindchars.Engine;
+import org.knownhosts.libfindchars.Matches;
 
 import org.openjdk.jmh.annotations.*;
-
-import jdk.incubator.vector.ByteVector;
-import jdk.incubator.vector.VectorSpecies;
 
 /**
  * Parameterized sweep benchmark measuring SIMD vs regex across four dimensions:
@@ -37,7 +33,6 @@ import jdk.incubator.vector.VectorSpecies;
 @State(Scope.Benchmark)
 public class SweepBenchmark {
 
-    private static final VectorSpecies<Byte> SPECIES = ByteVector.SPECIES_PREFERRED;
     private static final int DATA_SIZE = 10 * 1024 * 1024; // 10 MB
     private static final long SEED = 42;
 
@@ -74,10 +69,8 @@ public class SweepBenchmark {
     private Arena arena;
     private String preAllocatedString;
     private Pattern regex;
-    private FindEngine engine;
-    private MatchStorage matchStorage;
-    private FindEngine c2jitEngine;
-    private MatchStorage c2jitStorage;
+    private Engine engine;
+    private Matches matches;
 
     @Setup(Level.Trial)
     public void setup() {
@@ -104,9 +97,7 @@ public class SweepBenchmark {
         data = generateData(rng, DATA_SIZE, asciiChars, mbCodepoints, asciiDensity, multiDensity, emitMbFiller);
 
         arena = Arena.ofAuto();
-        // Pad to next 64-byte boundary + 64 so vector reads don't go OOB
-        int paddedLen = ((data.length + 63) & ~63) + 64;
-        dataSegment = arena.allocate(paddedLen);
+        dataSegment = arena.allocate(data.length, 64);
         MemorySegment.copy(MemorySegment.ofArray(data), 0, dataSegment, 0, data.length);
         preAllocatedString = new String(data, StandardCharsets.UTF_8);
 
@@ -114,40 +105,30 @@ public class SweepBenchmark {
         regex = Pattern.compile(buildRegexPattern(asciiChars, mbCodepoints));
 
         // Build SIMD compiled engine: distribute ASCII chars across groups round-robin
-        engine = buildEngine(asciiChars, mbCodepoints, true);
-        matchStorage = new MatchStorage(data.length / 4, SPECIES.vectorByteSize());
+        engine = buildEngine(asciiChars, mbCodepoints);
+        matches = new Matches(data.length / 4);
 
-        // Build C2 JIT engine (same config, not compiled)
-        c2jitEngine = buildEngine(asciiChars, mbCodepoints, false);
-        c2jitStorage = new MatchStorage(data.length / 4, SPECIES.vectorByteSize());
     }
 
-    private FindEngine buildEngine(int[] asciiChars, int[] mbCodepoints, boolean compiled) {
-        var builder = Utf8EngineBuilder.builder().species(SPECIES).compiled(compiled);
+    private Engine buildEngine(int[] asciiChars, int[] mbCodepoints) {
+        var builder = Engine.builder();
         int[][] groupedChars = distributeRoundRobin(asciiChars, groups);
         for (int g = 0; g < groupedChars.length; g++) {
             if (groupedChars[g].length > 0) {
-                builder.codepoints("g" + g, groupedChars[g]);
+                builder.bytes("g" + g, new String(groupedChars[g], 0, groupedChars[g].length));
             }
         }
         for (int m = 0; m < mbCodepoints.length; m++) {
-            builder.codepoint("mb" + m, mbCodepoints[m]);
+            builder.character("mb" + m, mbCodepoints[m]);
         }
-        return builder.build().engine();
+        return builder.build();
     }
 
     @Benchmark
     @CompilerControl(CompilerControl.Mode.DONT_INLINE)
     public long simdCompiled() {
-        var view = engine.find(dataSegment, matchStorage);
-        return matchStorage.getPositionsBuffer()[view.size() - 1];
-    }
-
-    @Benchmark
-    @CompilerControl(CompilerControl.Mode.DONT_INLINE)
-    public long simdC2Jit() {
-        var view = c2jitEngine.find(dataSegment, c2jitStorage);
-        return c2jitStorage.getPositionsBuffer()[view.size() - 1];
+        engine.find(dataSegment, matches);
+        return matches.position(matches.size() - 1);
     }
 
     @Benchmark

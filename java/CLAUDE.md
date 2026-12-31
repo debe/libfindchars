@@ -1,34 +1,41 @@
 # Java implementation
 
-All Java build commands run from the `java/` directory:
+Run everything from `java/`. Needs JDK 25; CI also tests 27. On macOS, set
+`JAVA_HOME=$(/usr/libexec/java_home -v 25)`.
 
 ```bash
-# Build entire project (requires JDK 25)
-cd java && ./mvnw clean install
-
-# Build without tests
-cd java && ./mvnw clean install -DskipTests
-
-# Run all tests
-cd java && ./mvnw test
+./mvnw verify                                            # with z3 on PATH
+FINDCHARS_Z3=/nonexistent ./mvnw verify -pl libfindchars,libfindchars-csv
+./mvnw -Prelease -Dgpg.skip=true -DskipTests package -pl libfindchars,libfindchars-csv -am
+./mvnw install -DskipTests && ./mvnw -pl libfindchars-examples exec:exec \
+    -Dexample=org.knownhosts.libfindchars.examples.Tokens   # or Unicode, CsvSum
+java -jar libfindchars-bench/target/libfindchars-bench-*.jar 'bench.SweepBenchmark.simd'
 ```
 
-**Important**: Requires **JDK 25** with `--add-modules=jdk.incubator.vector` (the incubator Vector API — no preview features, so no `--enable-preview`). Maven Surefire is pre-configured with this plus `--enable-native-access`. The build compiles with `--release 25`; the artifact also runs on JDK 26. Maven coordinates: `org.knownhosts:libfindchars-compiler`.
+The library has no dependencies. z3 is an external program, started only when an
+engine is built and direct construction does not suffice.
 
-**macOS note**: Set `JAVA_HOME` explicitly if the default JDK is not 25:
-```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home
-```
+| Class in `libfindchars` | Role |
+|---|---|
+| `Engine`, `EngineBuilder`, `Matches`, `Match`, `ChunkFilter`, `PrefixScan`, `Tables`, `BuildException` | Public API |
+| `Target`, `Needs` | Validation; targets to rounds, classes and gates |
+| `DirectSolver`, `SmtScript`, `Z3`, `Solver` | Direct construction, SMT-LIB script, z3 process, split |
+| `GroupTable` | A solved table and **its check for all 256 bytes** |
+| `ScanPlan`, `ScanLoop` | The tables as vectors; the only scan loop |
+| `Scanner` | Loads one `ScanLoop` class per engine |
 
-## Running examples
+- Stored lane byte = target index + 1; 0 means no match.
+- Changing `ScanLoop` requires rechecking its Lean proof.
+- `spec/smt/` and `spec/tables/` hold files shared with Rust, written by the Rust tests.
 
-```bash
-cd java && ./mvnw -pl libfindchars-examples -am compile
-./mvnw -pl libfindchars-examples exec:exec -Dexample=org.knownhosts.libfindchars.examples.FindLiteralsAndPositions
-```
+## Performance of `ScanLoop`
 
-## Gotchas
+A vector that C2 cannot keep in a register is allocated, which makes a scan 2 to 7
+times slower without any test of the results failing. `AllocationTest` detects it.
+The class comment lists the rules. Also known:
 
-- `--add-modules=jdk.incubator.vector` is required for compilation *and* test execution
-- The `javasmt-solver-z3` jar does NOT bundle the Z3 native library. On this machine it loads from `~/Library/Java/Extensions/{libz3,libz3java}.dylib` (on the JVM's default `java.library.path`); CI downloads the platform classifier from Maven Central and passes `-Dz3.argline=-Djava.library.path=...` (macOS) or `LD_LIBRARY_PATH` (Linux)
-- When running bench tests standalone, build the csv module first or use `-am` from the reactor root
+- A loop variable must not start from a constant such as `ZERO`; use `zero()`.
+- Some Vector API calls allocate: `indexInRange` (512 bits, JDK 25),
+  `LongVector.reinterpretAsBytes` (JDK 27), `convertShape`.
+- After changing the library, delete `libfindchars-bench/target` before packaging. The
+  shade plugin otherwise reuses the old classes.

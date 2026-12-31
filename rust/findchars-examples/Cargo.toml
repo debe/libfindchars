@@ -8,6 +8,6 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[dependencies]
+[dev-dependencies]
 findchars.workspace = true
 findchars-csv.workspace = true

@@ -3,11 +3,11 @@
   <parent>
     <groupId>org.knownhosts</groupId>
     <artifactId>libfindchars-parent</artifactId>
-    <version>0.5.0-jdk25-preview</version>
+    <version>1.0.0-rc.1</version>
   </parent>
   <artifactId>libfindchars-examples</artifactId>
   <name>libfindchars-examples</name>
-  <description>example usage of libfindchars</description>
+  <description>Runnable examples for libfindchars</description>
   <properties>
       <maven.deploy.skip>true</maven.deploy.skip>
       <maven.install.skip>true</maven.install.skip>
@@ -16,7 +16,7 @@
   <dependencies>
 	  <dependency>
 		  <groupId>org.knownhosts</groupId>
-		  <artifactId>libfindchars-compiler</artifactId>
+		  <artifactId>libfindchars-csv</artifactId>
 		  <version>${project.version}</version>
 	  </dependency>
   </dependencies>
@@ -30,7 +30,6 @@
           <executable>${java.home}/bin/java</executable>
           <arguments>
             <argument>--add-modules=jdk.incubator.vector</argument>
-            <argument>--enable-native-access=ALL-UNNAMED</argument>
             <argument>-classpath</argument>
             <classpath/>
             <argument>${example}</argument>

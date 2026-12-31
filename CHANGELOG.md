@@ -3,13 +3,43 @@
 All notable changes to libfindchars are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-Versioning: the **Java** implementation uses `{semver}-jdk{N}` until the
-Vector API graduates from incubator (the `-preview` suffix was dropped in
-0.6.0 — no preview features are used). The **Rust** crates (`findchars`,
-`findchars-solver`, `findchars-csv`) use plain semver and version independently
-on crates.io.
+Since 1.0, Java and Rust share one version number.
 
-## [Unreleased]
+## [Unreleased] 1.0.0
+
+A new API for both languages. Nothing of 0.x is compatible.
+
+### Changed
+- One engine for all targets: `bytes`, `character` (Rust: `char`) and `range`.
+  Matches carry the index of the target in declaration order. Before, they carried
+  a byte chosen by the solver, which could be the same for two characters.
+- Overlapping targets are rejected. Before, they gave wrong matches.
+- An engine is immutable and can be shared between threads.
+- Positions have 64 bits in both languages.
+- z3 is an external program, and small configurations do not need it. Neither
+  language has a dependency any more.
+- Java: the artifacts are `libfindchars` (was `-api` and `-compiler`) and
+  `libfindchars-csv`, published for the first time. Both are named modules.
+- Rust: `findchars-solver` is part of `findchars`.
+
+### Added
+- Solved tables can be saved and used without z3, by both languages.
+- Every build error has a stable code and states its remedy.
+- `lean/` specifies the library and proves that every backend finds exactly what a
+  naive search finds.
+
+### Fixed
+- Java reported matches past the end of the input if NUL was a target.
+- Java ranges across 0x7F compared signed bytes.
+- Rust allowed selecting a backend that the CPU does not support.
+
+### Removed
+- Java: running in a GraalVM native image. An engine is a hidden class, which a
+  native image cannot create at run time.
+
+## [0.6.0] never released
+
+Development between 0.5.0 and 1.0.0. Most of it was replaced again.
 
 ### Java
 

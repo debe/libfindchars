@@ -3,20 +3,15 @@
   <parent>
     <groupId>org.knownhosts</groupId>
     <artifactId>libfindchars-parent</artifactId>
-    <version>0.5.0-jdk25-preview</version>
+    <version>1.0.0-rc.1</version>
   </parent>
   <artifactId>libfindchars-csv</artifactId>
   <name>libfindchars-csv</name>
-  <description>SIMD-accelerated CSV parser built on libfindchars PDA framework</description>
-  <properties>
-      <maven.deploy.skip>true</maven.deploy.skip>
-      <maven.install.skip>true</maven.install.skip>
-      <maven.javadoc.skip>true</maven.javadoc.skip>
-  </properties>
+  <description>Zero-copy CSV parser that finds separators and quotes with SIMD instructions</description>
   <dependencies>
       <dependency>
           <groupId>org.knownhosts</groupId>
-          <artifactId>libfindchars-compiler</artifactId>
+          <artifactId>libfindchars</artifactId>
           <version>${project.version}</version>
       </dependency>
   </dependencies>

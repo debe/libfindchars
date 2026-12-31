@@ -1,370 +1,174 @@
 package org.knownhosts.libfindchars.csv;
 
-import org.junit.jupiter.api.Test;
-import org.knownhosts.libfindchars.generator.CompilationMode;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.OptionalInt;
+import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.knownhosts.libfindchars.BuildException;
+import org.knownhosts.libfindchars.Matches;
 
+/// Requirements CSV-001 to CSV-014.
 class CsvParserTest {
 
-    private final CsvParser parser = CsvParser.builder().build();
-    private final CsvParser headerParser = CsvParser.builder().hasHeader(true).build();
-
-    private CsvResult parse(String csv) {
-        return parser.parse(csv.getBytes(StandardCharsets.UTF_8));
+    private static MemorySegment segment(String data) {
+        return MemorySegment.ofArray(data.getBytes(StandardCharsets.UTF_8));
     }
 
-    private CsvResult parseWithHeader(String csv) {
-        return headerParser.parse(csv.getBytes(StandardCharsets.UTF_8));
+    private static List<List<String>> text(Csv csv) {
+        return csv.rows().stream().map(Csv.Row::values).toList();
     }
 
-    @Test
-    void simpleThreeRows() {
-        var result = parse("a,b,c\n1,2,3\nx,y,z\n");
-        assertEquals(3, result.rowCount());
-        assertEquals("a", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-        assertEquals("c", result.row(0).get(2));
-        assertEquals("1", result.row(1).get(0));
-        assertEquals("3", result.row(1).get(2));
-        assertEquals("z", result.row(2).get(2));
+    private static List<List<String>> parse(String data) {
+        return text(CsvParser.builder().build().parse(segment(data)));
     }
 
     @Test
-    void quotedFields() {
-        var result = parse("\"hello\",world\n");
-        assertEquals(1, result.rowCount());
-        assertEquals("hello", result.row(0).get(0));
-        assertEquals("world", result.row(0).get(1));
+    void csv001Rfc4180() {
+        assertEquals(List.of(List.of("a", "b"), List.of("1", "2")), parse("a,b\r\n1,2\r\n"));
+        assertEquals(List.of(List.of("a,b", "c\nd")), parse("\"a,b\",\"c\nd\"\n"));
+        assertEquals(List.of(List.of("say \"hi\"", "x")), parse("\"say \"\"hi\"\"\",x"));
     }
 
     @Test
-    void quotedFieldWithComma() {
-        var result = parse("\"a,b\",c\n");
-        assertEquals(1, result.rowCount());
-        assertEquals(2, result.row(0).fieldCount());
-        assertEquals("a,b", result.row(0).get(0));
-        assertEquals("c", result.row(0).get(1));
+    void csv005And006OtherDelimiterAndQuote() {
+        var parser = CsvParser.builder().delimiter('\t').quote('\'').build();
+        assertEquals(List.of(List.of("it's\t", "\"x\"")),
+                text(parser.parse(segment("'it''s\t'\t\"x\""))));
     }
 
     @Test
-    void quotedFieldWithNewline() {
-        var result = parse("\"line1\nline2\",b\n");
-        assertEquals(1, result.rowCount());
-        assertEquals("line1\nline2", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-    }
-
-    @Test
-    void escapedQuotes() {
-        var result = parse("\"he said \"\"hi\"\"\",b\n");
-        assertEquals(1, result.rowCount());
-        assertEquals("he said \"hi\"", result.row(0).get(0));
-    }
-
-    @Test
-    void crlfLineEndings() {
-        var result = parse("a,b\r\nc,d\r\n");
-        assertEquals(2, result.rowCount());
-        assertEquals("a", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-        assertEquals("c", result.row(1).get(0));
-    }
-
-    @Test
-    void headerParsing() {
-        var result = parseWithHeader("name,age\nAlice,30\nBob,25\n");
-        assertNotNull(result.headers());
-        assertArrayEquals(new String[]{"name", "age"}, result.headers());
-        assertEquals(2, result.rowCount());
-        assertEquals("Alice", result.row(0).get(0));
-        assertEquals("25", result.row(1).get(1));
-    }
-
-    @Test
-    void emptyFields() {
-        var result = parse(",,,\n");
-        assertEquals(1, result.rowCount());
-        assertEquals(4, result.row(0).fieldCount());
-        assertEquals("", result.row(0).get(0));
-        assertEquals("", result.row(0).get(1));
-    }
-
-    @Test
-    void singleColumn() {
-        var result = parse("hello\nworld\n");
-        assertEquals(2, result.rowCount());
-        assertEquals(1, result.row(0).fieldCount());
-        assertEquals("hello", result.row(0).get(0));
-        assertEquals("world", result.row(1).get(0));
-    }
-
-    @Test
-    void noTrailingNewline() {
-        var result = parse("a,b\nc,d");
-        assertEquals(2, result.rowCount());
-        assertEquals("d", result.row(1).get(1));
-    }
-
-    @Test
-    void emptyInput() {
-        var result = parser.parse(MemorySegment.ofArray(new byte[0]));
-        assertEquals(0, result.rowCount());
-    }
-
-    @Test
-    void emptyQuotedField() {
-        var result = parse("\"\",b\n");
-        assertEquals(1, result.rowCount());
-        assertEquals("", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-    }
-
-    @Test
-    void customDelimiter() {
-        var tabParser = CsvParser.builder().delimiter('\t').build();
-        var result = tabParser.parse("a\tb\tc\n".getBytes(StandardCharsets.UTF_8));
-        assertEquals(1, result.rowCount());
-        assertEquals(3, result.row(0).fieldCount());
-        assertEquals("b", result.row(0).get(1));
-    }
-
-    @Test
-    void multipleQuotedFieldsPerRow() {
-        var result = parse("\"a,1\",\"b,2\",\"c,3\"\n");
-        assertEquals(1, result.rowCount());
-        assertEquals(3, result.row(0).fieldCount());
-        assertEquals("a,1", result.row(0).get(0));
-        assertEquals("b,2", result.row(0).get(1));
-        assertEquals("c,3", result.row(0).get(2));
-    }
-
-    @Test
-    void largeFieldSpanningMultipleVectors() {
-        // Field larger than vector byte size (typically 32 or 64 bytes)
-        String large = "x".repeat(200);
-        var result = parse(large + ",short\n");
-        assertEquals(1, result.rowCount());
-        assertEquals(large, result.row(0).get(0));
-        assertEquals("short", result.row(0).get(1));
-    }
-
-    @Test
-    void manyColumns() {
-        var sb = new StringBuilder();
-        for (int i = 0; i < 100; i++) {
-            if (i > 0) sb.append(',');
-            sb.append("col").append(i);
+    void csv005ConflictingBytesAreRejected() {
+        for (char delimiter : new char[] {'"', '\n', '\r'}) {
+            var builder = CsvParser.builder().delimiter(delimiter);
+            assertEquals("FC006", assertThrows(BuildException.class, builder::build).code());
         }
-        sb.append('\n');
-        var result = parse(sb.toString());
-        assertEquals(1, result.rowCount());
-        assertEquals(100, result.row(0).fieldCount());
-        assertEquals("col0", result.row(0).get(0));
-        assertEquals("col99", result.row(0).get(99));
+        assertThrows(IllegalArgumentException.class, () -> CsvParser.builder().quote('«'));
     }
 
     @Test
-    void customQuoteWithEscapedQuotes() {
-        // Use single-quote as quote character — exercises the quoteByte path in CsvField
-        var singleQuoteParser = CsvParser.builder().quote('\'').build();
-        var result = singleQuoteParser.parse("'he said ''hi''',b\n".getBytes(StandardCharsets.UTF_8));
-        assertEquals(1, result.rowCount());
-        assertEquals("he said 'hi'", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
+    void csv007Header() {
+        var parser = CsvParser.builder().header(true).build();
+        var csv = parser.parse(segment("name,\"a,ge\"\nAda,36\n"));
+        assertEquals(OptionalInt.of(1), csv.column("a,ge"));
+        assertEquals(OptionalInt.empty(), csv.column("x"));
+        assertEquals(List.of(List.of("Ada", "36")), text(csv));
+        var empty = parser.parse(segment(""));
+        assertTrue(empty.header().isEmpty() && empty.isEmpty());
+        var onlyHeader = parser.parse(segment("name"));
+        assertTrue(onlyHeader.header().isPresent() && onlyHeader.isEmpty());
     }
 
     @Test
-    void bareCrLineEndings() {
-        // Bare CR (no LF) as line ending — old Mac style
-        var result = parse("a,b\rc,d\r");
-        assertEquals(2, result.rowCount());
-        assertEquals("a", result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-        assertEquals("c", result.row(1).get(0));
-        assertEquals("d", result.row(1).get(1));
+    void csv008And009RawFieldsAreSlicesOfTheInput() {
+        var data = MemorySegment.ofArray(new byte[] {'"', 'd', '"', '"', '"', ',', (byte) 0xFF});
+        var row = CsvParser.builder().build().parse(data).row(0);
+        assertEquals("d\"", row.get(0));
+        assertEquals(-1, row.raw(0).mismatch(data.asSlice(0, 5)));
+        assertEquals(data.asSlice(0, 5).address(), row.raw(0).address());
+        assertEquals("\uFFFD", row.get(1));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.get(2));
+        assertThrows(IndexOutOfBoundsException.class, () -> row.raw(-1));
     }
 
     @Test
-    void crossChunkQuoteCarry() {
-        // Create data where a quoted region spans across a SIMD vector boundary.
-        // A quoted field containing 200+ bytes forces the quote-open and quote-close
-        // to land in different chunks, exercising CsvQuoteFilter's cross-chunk carry.
-        String innerCommas = ",".repeat(200); // commas inside quotes — must be masked
-        var result = parse("\"" + innerCommas + "\",b\n");
-        assertEquals(1, result.rowCount());
-        assertEquals(2, result.row(0).fieldCount());
-        assertEquals(innerCommas, result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
+    void csv010To013Edges() {
+        assertEquals(List.of(), parse(""));
+        assertEquals(List.of(List.of("")), parse("\n"));
+        assertEquals(List.of(List.of("", "")), parse(","));
+        assertEquals(List.of(List.of("a", "", "c")), parse("a,,c"));
+        assertEquals(List.of(List.of("a", "b", "")), parse("a,b,\n"));
+        assertEquals(List.of(List.of("a"), List.of(""), List.of("b")), parse("a\n\nb"));
+        assertEquals(List.of(List.of("a"), List.of("b"), List.of("c")), parse("a\rb\r\nc\n"));
+        assertEquals(List.of(List.of("a"), List.of(""), List.of("b")), parse("a\r\r\nb"));
+        assertEquals(List.of(List.of("\"open,\nx")), parse("\"open,\nx"));
+        assertEquals(List.of(List.of("\"")), parse("\""));
+        assertEquals(List.of(List.of("")), parse("\"\""));
     }
 
     @Test
-    void newInstanceSharesEngine() {
-        var original = parse("a,b\n1,2\n");
-        var copy = parser.newInstance();
-        var fromCopy = copy.parse("x,y,z\n".getBytes(StandardCharsets.UTF_8));
-        // Both produce correct, independent results
-        assertEquals(2, original.rowCount());
-        assertEquals("a", original.row(0).get(0));
-        assertEquals(1, fromCopy.rowCount());
-        assertEquals("z", fromCopy.row(0).get(2));
+    void csv012FieldAcrossManyChunks() {
+        var field = "x,\n".repeat(5_000);
+        assertEquals(List.of(List.of(field, "y")), parse("\"" + field + "\",y"));
     }
 
     @Test
-    void storageReuseAcrossParses() {
-        var first = parse("a,b\n");
-        var second = parse("x,y,z\n1,2,3\n");
-        // Second parse reuses grown storage — both results correct
-        assertEquals(1, first.rowCount());
-        assertEquals("a", first.row(0).get(0));
-        assertEquals("b", first.row(0).get(1));
-        assertEquals(2, second.rowCount());
-        assertEquals("z", second.row(0).get(2));
-        assertEquals("3", second.row(1).get(2));
+    void parsesAMappedFile(@TempDir Path dir) throws IOException {
+        var file = Files.writeString(dir.resolve("a.csv"), "a,é\n1,2\n");
+        try (var arena = Arena.ofConfined()) {
+            assertEquals(List.of(List.of("a", "é"), List.of("1", "2")),
+                    text(CsvParser.builder().build().parse(file, arena)));
+        }
     }
 
-    @Test
-    void rowsMatchesIndexedAccess() {
-        var result = parse("a,b\nc,d\ne,f\n");
-        var rows = result.rows();
-        assertEquals(result.rowCount(), rows.length);
-        for (int i = 0; i < rows.length; i++) {
-            assertEquals(result.row(i).fieldCount(), rows[i].fieldCount());
-            for (int c = 0; c < rows[i].fieldCount(); c++) {
-                assertEquals(result.row(i).get(c), rows[i].get(c));
+    /// A byte-at-a-time parser as the reference.
+    private static List<List<String>> reference(String data) {
+        var rows = new ArrayList<List<String>>();
+        var row = new ArrayList<String>();
+        int start = 0;
+        boolean inside = false;
+        for (int i = 0; i < data.length(); i++) {
+            char c = data.charAt(i);
+            if (c == '"') {
+                inside = !inside;
+            } else if (!inside && (c == ',' || c == '\n' || c == '\r')) {
+                row.add(data.substring(start, i));
+                if (c != ',') {
+                    rows.add(List.copyOf(row));
+                    row.clear();
+                    if (c == '\r' && data.startsWith("\n", i + 1)) {
+                        i++;
+                    }
+                }
+                start = i + 1;
             }
         }
+        if (start < data.length() || !row.isEmpty()) {
+            row.add(data.substring(start));
+            rows.add(List.copyOf(row));
+        }
+        return rows;
     }
 
-    @Test
-    void headerOnlyFile() {
-        var result = parseWithHeader("name,age\n");
-        assertArrayEquals(new String[]{"name", "age"}, result.headers());
-        assertEquals(0, result.rowCount());
-    }
-
-    @Test
-    void emptyFileWithHeader() {
-        var result = headerParser.parse(MemorySegment.ofArray(new byte[0]));
-        assertEquals(0, result.rowCount());
-        assertNull(result.headers());
-    }
-
-    @Test
-    void rowIndexOutOfBounds() {
-        var result = parse("a,b\nc,d\n");
-        assertThrows(IndexOutOfBoundsException.class, () -> result.row(-1));
-        assertThrows(IndexOutOfBoundsException.class, () -> result.row(2));
-    }
-
-    @Test
-    void columnIndexOutOfBounds() {
-        var result = parse("a,b\n");
-        var row = result.row(0);
-        assertThrows(IndexOutOfBoundsException.class, () -> row.get(-1));
-        assertThrows(IndexOutOfBoundsException.class, () -> row.get(2));
-        assertThrows(IndexOutOfBoundsException.class, () -> row.field(-1));
-        assertThrows(IndexOutOfBoundsException.class, () -> row.rawField(2));
-    }
-
-    @Test
-    void streamMatchesRowCount() {
-        var result = parse("a,b\nc,d\ne,f\n");
-        assertEquals(result.rowCount(), result.stream().count());
-        assertTrue(result.stream().findFirst().isPresent());
-        assertEquals("a", result.stream().findFirst().get().get(0));
-    }
-
-    @Test
-    void rawFieldReturnsCorrectSlice() {
-        var result = parse("hello,world\n");
-        var row = result.row(0);
-        // Unquoted fields: rawField returns the exact byte range
-        assertEquals("hello", new String(row.rawField(0).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8));
-        assertEquals("world", new String(row.rawField(1).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE), StandardCharsets.UTF_8));
-        assertEquals(5, row.rawField(0).byteSize());
-        assertEquals(5, row.rawField(1).byteSize());
-
-        // Quoted field: rawField returns the raw bytes including quotes
-        var quoted = parse("\"a,b\",c\n");
-        var qRow = quoted.row(0);
-        var raw = qRow.rawField(0);
-        byte[] rawBytes = raw.toArray(java.lang.foreign.ValueLayout.JAVA_BYTE);
-        assertEquals('"', (char) rawBytes[0]);
-        assertEquals('"', (char) rawBytes[rawBytes.length - 1]);
-        // get() unescapes, rawField() does not
-        assertEquals("a,b", qRow.get(0));
-    }
-
-    @Test
-    void mixedLineEndings() {
-        // LF, CRLF, and bare CR in the same file
-        var result = parse("a\nb\r\nc\r");
-        assertEquals(3, result.rowCount());
-        assertEquals("a", result.row(0).get(0));
-        assertEquals("b", result.row(1).get(0));
-        assertEquals("c", result.row(2).get(0));
-    }
-
-    // --- CompilationMode tests ---
-
-    @Test
-    void jitModeQuoteFiltering() {
-        assertQuoteFiltering(CompilationMode.JIT);
-    }
-
-    @Test
-    void aotModeQuoteFiltering() {
-        assertQuoteFiltering(CompilationMode.AOT);
-    }
-
-    private void assertQuoteFiltering(CompilationMode mode) {
-        var p = CsvParser.builder().compilationMode(mode).build();
-        var result = p.parse("\"a,b\",c\n".getBytes(StandardCharsets.UTF_8));
-        assertEquals(1, result.rowCount());
-        assertEquals(2, result.row(0).fieldCount());
-        assertEquals("a,b", result.row(0).get(0));
-        assertEquals("c", result.row(0).get(1));
-    }
-
-    @Test
-    void jitModeCrossChunkQuoteCarry() {
-        assertCrossChunkQuoteCarry(CompilationMode.JIT);
-    }
-
-    @Test
-    void aotModeCrossChunkQuoteCarry() {
-        assertCrossChunkQuoteCarry(CompilationMode.AOT);
-    }
-
-    private void assertCrossChunkQuoteCarry(CompilationMode mode) {
-        var p = CsvParser.builder().compilationMode(mode).build();
-        String innerCommas = ",".repeat(200);
-        var result = p.parse(("\"" + innerCommas + "\",b\n").getBytes(StandardCharsets.UTF_8));
-        assertEquals(1, result.rowCount());
-        assertEquals(2, result.row(0).fieldCount());
-        assertEquals(innerCommas, result.row(0).get(0));
-        assertEquals("b", result.row(0).get(1));
-    }
-
-    @Test
-    void jitModeSimpleRows() {
-        assertSimpleRows(CompilationMode.JIT);
-    }
-
-    @Test
-    void aotModeSimpleRows() {
-        assertSimpleRows(CompilationMode.AOT);
-    }
-
-    private void assertSimpleRows(CompilationMode mode) {
-        var p = CsvParser.builder().compilationMode(mode).build();
-        var result = p.parse("a,b,c\n1,2,3\n".getBytes(StandardCharsets.UTF_8));
-        assertEquals(2, result.rowCount());
-        assertEquals("a", result.row(0).get(0));
-        assertEquals("3", result.row(1).get(2));
+    @ParameterizedTest
+    @ValueSource(ints = {128, 256, 512})
+    void csv002And003RandomInputEqualsTheReference(int bits) {
+        var random = new Random(7);
+        var matches = new Matches();
+        var parser = CsvParser.builder().vectorBits(bits).build();
+        var alphabets = List.of("\",\n\r", "a\",\n\rbcdefg",
+                "abcdefghijklmnopqrstuvwxyz,\n\"\r0123456789");
+        for (int turn = 0; turn < 20_000; turn++) {
+            var alphabet = alphabets.get(turn % 3);
+            var text = new StringBuilder();
+            for (int n = random.nextInt(300); n > 0; n--) {
+                text.append(alphabet.charAt(random.nextInt(alphabet.length())));
+            }
+            var data = text.toString();
+            var actual = new ArrayList<List<String>>();
+            for (var row : parser.parse(segment(data), matches)) {
+                var fields = new ArrayList<String>();
+                for (int c = 0; c < row.size(); c++) {
+                    fields.add(new String(row.raw(c).toArray(java.lang.foreign.ValueLayout.JAVA_BYTE),
+                            StandardCharsets.UTF_8));
+                }
+                actual.add(fields);
+            }
+            assertEquals(reference(data), actual, data);
+        }
     }
 }

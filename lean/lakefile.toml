@@ -1,0 +1,17 @@
+name = "findchars"
+defaultTargets = ["Findchars", "audit", "corpus"]
+
+# No dependencies: core Lean suffices, and CI builds in seconds.
+[[lean_lib]]
+name = "Findchars"
+
+# Checks the axioms of every declaration and lists the requirements.
+[[lean_exe]]
+name = "audit"
+root = "Audit"
+supportInterpreter = true
+
+# Writes spec/corpus: inputs, with the matches that `expected` prescribes.
+[[lean_exe]]
+name = "corpus"
+root = "Corpus"

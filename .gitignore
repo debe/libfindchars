@@ -154,3 +154,6 @@ docs/sweep-data/cost-model-coefficients.gp
 
 # End of https://www.toptal.com/developers/gitignore/api/maven,java,osx,eclipse
 
+
+# Lean
+.lake/
