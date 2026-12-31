@@ -48,5 +48,5 @@ requirement, and its doc comment is the text. Most are proved; see `lean/README.
   `scripts/lean-sources.py` fails until then.
 - `.sentrux/rules.toml` limits dependencies between modules and complexity.
 
-Releases and benchmark sweeps: `.claude/skills/release/` and `.claude/skills/benchmarks/`.
-Both still describe 0.x.
+Releases: `.claude/skills/release/`. Benchmark sweeps: `.claude/skills/benchmarks/`, which
+still describes 0.x.

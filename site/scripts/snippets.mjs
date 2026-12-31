@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const docs = readdirSync("src/content/docs", { recursive: true }).filter(f => /\.mdx?$/.test(f)).map(f => `src/content/docs/${f}`);
-const blocks = language => [...docs, "../README.md", "src/pages/llms.txt.js"].flatMap(file =>
+const blocks = language => [...docs, "../README.md", "src/pages/llms.txt.js", "../plugins/findchars/skills/findchars/SKILL.md"].flatMap(file =>
   [...readFileSync(file, "utf8").replaceAll("\\`", "`").matchAll(new RegExp("^```" + language + "\\n([\\s\\S]*?)^```", "gm"))]
     .map(m => ({ file, code: m[1] })));
 
