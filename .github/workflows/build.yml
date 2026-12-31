@@ -86,17 +86,24 @@ jobs:
           cache-targets: true
           cache-all-crates: true
       - run: cargo fmt --check
-      - run: cargo test -p findchars -p findchars-csv
-      - run: cargo test -p findchars-solver -- --skip auto_split_many
+      - name: Test without z3
+        run: cargo test -p findchars -p findchars-csv
+        env:
+          FINDCHARS_Z3: /nonexistent
+      - uses: ./.github/actions/install-z3
+      - name: Test with z3
+        run: cargo test -p findchars -p findchars-csv
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      # Packaging dry-run on one leg: proves the crates publish cleanly
-      # (findchars/findchars-csv use --no-verify --exclude-lockfile because
-      # their path deps are not on crates.io until the solver publishes first).
+      - run: cargo doc --no-deps --workspace
+        env:
+          RUSTDOCFLAGS: -D warnings
+      # findchars-csv resolves findchars from crates.io, where it is not
+      # published yet, so its package is only listed.
       - name: Package dry-run
         if: matrix.target == 'x86_64'
         run: |
-          cargo publish --dry-run -p findchars-solver
-          cargo package --no-verify --exclude-lockfile -p findchars -p findchars-csv
+          cargo publish --dry-run -p findchars
+          cargo package --list -p findchars-csv
 
   rust-msrv:
     runs-on: ubuntu-latest
@@ -116,4 +123,5 @@ jobs:
           key: msrv
           cache-targets: true
           cache-all-crates: true
-      - run: cargo check --workspace --all-targets
+      - uses: ./.github/actions/install-z3
+      - run: cargo test -p findchars -p findchars-csv

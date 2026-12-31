@@ -1,0 +1,45 @@
+# One pinned z3 for all jobs: the solver version is a test input.
+name: Install z3
+description: Put a pinned z3 release binary on PATH.
+
+inputs:
+  version:
+    description: z3 release to install (tag z3-<version> of Z3Prover/z3)
+    required: false
+    default: '4.16.0'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache@v6
+      id: cache
+      with:
+        path: ~/.cache/findchars-z3/${{ inputs.version }}
+        key: z3-${{ runner.os }}-${{ runner.arch }}-${{ inputs.version }}
+    - if: steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) platform='x64-glibc' ;;
+          Linux-ARM64) platform='arm64-glibc' ;;
+          macOS-ARM64) platform='arm64-osx' ;;
+          *) echo "no z3 build for $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
+        esac
+        tmp=$(mktemp -d)
+        gh release download "z3-$VERSION" --repo Z3Prover/z3 --dir "$tmp" \
+          --pattern "z3-$VERSION-$platform-*.zip"
+        unzip -q "$tmp"/*.zip -d "$tmp"
+        bin=$(dirname "$(find "$tmp" -type f -name z3 -path '*/bin/*' -print -quit)")
+        mkdir -p "$HOME/.cache/findchars-z3/$VERSION"
+        cp -R "$bin"/. "$HOME/.cache/findchars-z3/$VERSION"/
+    - shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: |
+        dest="$HOME/.cache/findchars-z3/$VERSION"
+        echo "$dest" >> "$GITHUB_PATH"
+        "$dest/z3" --version | grep -F "Z3 version $VERSION"

@@ -1,6 +1,6 @@
 [package]
 name = "findchars-csv"
-description = "SIMD-accelerated CSV parser built on findchars"
+description = "Zero-copy CSV parser that finds separators and quotes with SIMD"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,9 +12,8 @@ readme = "README.md"
 keywords = ["csv", "simd", "parser", "zero-copy", "rfc4180"]
 categories = ["text-processing", "parser-implementations", "parsing"]
 
-[package.metadata.docs.rs]
-all-features = false
-
 [dependencies]
 findchars.workspace = true
-thiserror.workspace = true
+
+[dev-dependencies]
+rand = "0.10"

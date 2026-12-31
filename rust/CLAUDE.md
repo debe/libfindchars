@@ -1,22 +1,30 @@
 # Rust implementation
 
-All Rust build commands run from the `rust/` directory (requires Rust 1.94+):
+Run everything from `rust/`. Minimum Rust 1.94; CI also tests stable.
 
 ```bash
-# Run all tests (excludes slow solver auto-split test)
-cd rust && cargo test -p findchars -p findchars-csv
-
-# Run solver tests (includes Z3, first build compiles Z3 from source ~5 min)
-cd rust && cargo test -p findchars-solver -- --skip auto_split_many
-
-# Quick benchmark (short warmup)
-scripts/run-sweep-rust.sh --quick
-scripts/run-csv-sweep-rust.sh --quick
-
-# Clippy (matches CI — lints tests, examples, and benches too)
-cd rust && cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --check                                        # CI runs this first
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test -p findchars -p findchars-csv                 # with z3 on PATH
+FINDCHARS_Z3=/nonexistent cargo test -p findchars -p findchars-csv
+cargo test --release -p findchars -- --ignored           # offsets beyond 4 GiB, needs 5 GiB
+cargo bench -p findchars-bench --bench sweep --bench csv_sweep -- simd
 ```
 
-**Important**: The `findchars-solver` crate depends on Z3 via the `z3` crate with the `vendored` feature. The first build compiles Z3 from bundled source (~5 minutes, needs a C++ toolchain and CMake), cached thereafter. No system Z3 installation required. The solver runs at engine-construction time (`EngineBuilder::build()`), so it is a normal dependency of `findchars`, not a build dependency.
+`findchars` has no dependencies and no build script. z3 is an external program,
+started only when an engine is built and direct construction does not suffice.
 
-**SIMD backends**: Auto-detected at engine construction time. AVX-512 (with VBMI2) preferred, AVX2 fallback, scalar reference. NEON for aarch64.
+| Module | Role |
+|---|---|
+| `target` | Targets, identities, validation |
+| `plan` | Targets to rounds, classes and gates |
+| `solve/` | Direct construction, SMT-LIB script, z3 process, split, **the 256-byte table check** |
+| `tables` | Saved tables |
+| `kernel/mod.rs` | The only scan loop, generic over the `Simd` trait |
+| `kernel/{neon,avx2,avx512,portable}.rs` | `Simd` per instruction set |
+| `kernel/laws.rs` | Tests the laws of `Simd` on real hardware |
+
+- Stored lane byte = `TargetId::index() + 1`; 0 means no match.
+- Changing the scan loop or a backend requires rechecking its Lean proof.
+- `spec/smt/` holds golden SMT scripts shared with Java. Rewrite them with
+  `UPDATE_GOLDEN=1 cargo test -p findchars --lib`.

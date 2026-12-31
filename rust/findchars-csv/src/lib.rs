@@ -1,416 +1,317 @@
-//! SIMD-accelerated CSV parser built on findchars.
+//! Zero-copy CSV parser that finds separators and quotes with SIMD.
 //!
-//! Two-phase architecture:
-//! 1. SIMD scan detects structural characters (delimiter, quote, newline, CR)
-//!    with a quote filter suppressing chars inside quoted regions.
-//! 2. Linear match walk extracts field and row boundaries.
-//!
-//! Zero-copy: field boundaries are stored as byte offsets into the original data.
-//!
-//! # Example
-//!
-//! ```no_run
+//! ```
 //! use findchars_csv::CsvParser;
 //!
-//! let parser = CsvParser::builder()
-//!     .delimiter(b',')
-//!     .quote(b'"')
-//!     .has_header(true)
-//!     .build()
-//!     .expect("build failed");
+//! # fn main() -> Result<(), findchars_csv::BuildError> {
+//! let parser = CsvParser::builder().header(true).build()?;
+//! let csv = parser.parse(b"name,quote\nAda,\"Hello, world\"\n");
 //!
-//! let data = b"name,age\nAlice,30\nBob,25\n";
-//! let mut storage = findchars::MatchStorage::new(data.len() / 4);
-//! let result = parser.parse(data, &mut storage).unwrap();
-//!
-//! assert_eq!(result.row_count(), 2);
-//! assert_eq!(result.row(0).get(0, data), "Alice");
+//! let quote = csv.column("quote").unwrap();
+//! for row in csv.rows() {
+//!     assert_eq!(row.get(quote).unwrap(), "Hello, world");
+//! }
+//! # Ok(())
+//! # }
 //! ```
+//!
+//! # Rules
+//!
+//! - Follows RFC 4180. Rows end with LF, CRLF or CR; the last one may lack it.
+//! - Rows may have different lengths. An empty line is a row with one empty
+//!   field.
+//! - A quote anywhere toggles quoting, so put quotes only around whole fields
+//!   and double them inside. There is no backslash escape.
+//! - Parsing never fails. A quote that is never closed makes the rest of the
+//!   input one field.
+//! - The whole input must be in memory; memory-map large files.
+//! - Never needs z3.
 
-mod quote_filter;
+#![warn(missing_docs)]
+#![forbid(unsafe_code)]
 
-use findchars::{EngineBuilder, FindEngine, MatchStorage, SimdBackend};
+use std::borrow::Cow;
 
-/// SIMD-accelerated CSV parser.
-///
-/// The parser does not own storage — callers provide a [`MatchStorage`] via `parse()`.
-/// This lets the caller control capacity and reuse storage across calls.
+use findchars::Engine;
+pub use findchars::{Backend, BuildError, Matches};
+
+// Stored identities, in the order in which `build` declares the targets.
+const QUOTE: u8 = 1;
+const DELIMITER: u8 = 2;
+const LF: u8 = 3;
+const CR: u8 = 4;
+
+/// A configured parser. Build it once; share it between threads.
+#[derive(Debug, Clone)]
 pub struct CsvParser {
-    engine: FindEngine,
-    quote_lit: u8,
-    delim_lit: u8,
-    newline_lit: u8,
-    cr_lit: u8,
-    quote_char: u8,
-    has_header: bool,
+    engine: Engine,
+    quote: u8,
+    header: bool,
 }
 
-/// Builder for configuring and constructing a [`CsvParser`].
+/// Configures a [`CsvParser`].
+#[derive(Debug, Clone)]
+#[must_use = "call build() to get a parser"]
 pub struct CsvParserBuilder {
     delimiter: u8,
     quote: u8,
-    has_header: bool,
-    backend: Option<SimdBackend>,
+    header: bool,
+    backend: Option<Backend>,
+}
+
+impl CsvParserBuilder {
+    /// The ASCII byte between fields. Default: `,`.
+    pub fn delimiter(mut self, delimiter: u8) -> Self {
+        self.delimiter = delimiter;
+        self
+    }
+
+    /// The ASCII byte around quoted fields. Default: `"`.
+    pub fn quote(mut self, quote: u8) -> Self {
+        self.quote = quote;
+        self
+    }
+
+    /// Whether the first row holds column names. Default: `false`.
+    #[doc(alias = "has_header")]
+    pub fn header(mut self, header: bool) -> Self {
+        self.header = header;
+        self
+    }
+
+    /// Forces a backend, mainly for tests. The default is the fastest one.
+    pub fn backend(mut self, backend: Backend) -> Self {
+        self.backend = Some(backend);
+        self
+    }
+
+    /// Builds the parser.
+    ///
+    /// # Errors
+    /// [`BuildError::Overlap`] if delimiter, quote, CR and LF are not all
+    /// different; [`BuildError::NonAsciiByte`] if one is not ASCII.
+    pub fn build(self) -> Result<CsvParser, BuildError> {
+        let mut engine = Engine::builder()
+            .bytes("quote", [self.quote])
+            .bytes("delimiter", [self.delimiter])
+            .bytes("lf", b"\n")
+            .bytes("cr", b"\r")
+            .suppress_quoted("quote");
+        if let Some(backend) = self.backend {
+            engine = engine.backend(backend);
+        }
+        Ok(CsvParser {
+            engine: engine.build()?,
+            quote: self.quote,
+            header: self.header,
+        })
+    }
 }
 
 impl CsvParser {
+    /// Starts a configuration: comma, double quote, no header.
     pub fn builder() -> CsvParserBuilder {
         CsvParserBuilder {
             delimiter: b',',
             quote: b'"',
-            has_header: false,
+            header: false,
             backend: None,
         }
     }
 
-    /// Parse CSV data, returning a zero-copy result with field boundaries.
-    ///
-    /// The caller provides a reusable [`MatchStorage`] — use
-    /// `MatchStorage::new(data.len() / 4)` as a reasonable starting capacity.
-    /// The storage auto-grows if needed.
-    pub fn parse(&self, data: &[u8], storage: &mut MatchStorage) -> Result<CsvResult, CsvError> {
-        if data.is_empty() {
-            return Ok(CsvResult::empty());
-        }
-
-        // find() writes matches into storage, returns a view borrowing it.
-        // Drop the view immediately to release the borrow, then read
-        // the raw slices directly — zero copy.
-        let match_count = {
-            let view = self.engine.find(data, storage);
-            view.len()
-        };
-        // Now storage is no longer borrowed — read slices directly
-        let positions = &storage.positions()[..match_count];
-        let literals = &storage.literals()[..match_count];
-
-        self.walk_matches_raw(data, positions, literals)
+    /// Splits `data` into rows and fields.
+    pub fn parse<'d>(&self, data: &'d [u8]) -> Csv<'d> {
+        self.parse_with(data, &mut Matches::with_capacity(data.len() / 8))
     }
 
-    fn walk_matches_raw(
-        &self,
-        data: &[u8],
-        positions: &[u32],
-        match_literals: &[u8],
-    ) -> Result<CsvResult, CsvError> {
-        let match_count = positions.len();
-        let data_size = data.len();
+    /// Like [`parse`](Self::parse), with reusable working memory. Use this to
+    /// parse many inputs.
+    pub fn parse_with<'d>(&self, data: &'d [u8], matches: &mut Matches) -> Csv<'d> {
+        self.engine.find(data, matches);
+        let (positions, lanes) = (matches.positions(), matches.lanes());
 
-        // Pre-scan: count delimiters and row terminators in one pass
-        // to size all arrays exactly. This avoids any Vec growth during the walk.
-        let mut delim_count = 0u32;
-        let mut row_term_count = 0u32;
-        for &lit in match_literals {
-            if lit == self.delim_lit {
-                delim_count += 1;
-            } else if lit == self.newline_lit || lit == self.cr_lit {
-                row_term_count += 1;
+        let mut starts = Vec::with_capacity(positions.len() + 2);
+        let mut rows = vec![0];
+        let mut start = 0;
+        for (i, (&position, &lane)) in positions.iter().zip(lanes).enumerate() {
+            match lane {
+                QUOTE => continue,
+                // The LF of a CRLF ends the row.
+                CR if lanes.get(i + 1) == Some(&LF) && positions[i + 1] == position + 1 => continue,
+                _ => {}
+            }
+            starts.push(start);
+            start = position + 1;
+            if lane != DELIMITER {
+                debug_assert!(lane == LF || lane == CR);
+                rows.push(starts.len());
             }
         }
-
-        // Fields = delimiters + row_terminators + 1 (trailing field)
-        // Rows = row_terminators + 1 (may overcount for CRLF, harmless)
-        let field_capacity = (delim_count + row_term_count + 2) as usize;
-        let row_capacity = (row_term_count + 2) as usize;
-
-        let mut field_starts: Vec<u32> = Vec::with_capacity(field_capacity);
-        let mut field_ends: Vec<u32> = Vec::with_capacity(field_capacity);
-        let mut field_flags: Vec<u8> = Vec::with_capacity(field_capacity);
-        let mut row_field_offset: Vec<usize> = Vec::with_capacity(row_capacity);
-        row_field_offset.push(0);
-
-        let mut field_start = 0u32;
-        let mut field_is_quoted = false;
-        let mut row_count = 0usize;
-
-        for m in 0..match_count {
-            let pos = positions[m];
-            let lit = match_literals[m];
-
-            if lit == self.quote_lit {
-                if pos == field_start {
-                    field_is_quoted = true;
-                }
-            } else if lit == self.delim_lit {
-                field_starts.push(field_start);
-                field_ends.push(pos);
-                field_flags.push(if field_is_quoted { 1 } else { 0 });
-                field_start = pos + 1;
-                field_is_quoted = false;
-            } else if lit == self.newline_lit {
-                let mut field_end = pos;
-                if m > 0 && match_literals[m - 1] == self.cr_lit && positions[m - 1] == pos - 1 {
-                    field_end = pos - 1;
-                }
-                field_starts.push(field_start);
-                field_ends.push(field_end);
-                field_flags.push(if field_is_quoted { 1 } else { 0 });
-                row_field_offset.push(field_starts.len());
-                row_count += 1;
-                field_start = pos + 1;
-                field_is_quoted = false;
-            } else if lit == self.cr_lit {
-                if m + 1 < match_count
-                    && match_literals[m + 1] == self.newline_lit
-                    && positions[m + 1] == pos + 1
-                {
-                    continue;
-                }
-                field_starts.push(field_start);
-                field_ends.push(pos);
-                field_flags.push(if field_is_quoted { 1 } else { 0 });
-                row_field_offset.push(field_starts.len());
-                row_count += 1;
-                field_start = pos + 1;
-                field_is_quoted = false;
-            }
+        // A last row without line ending. It exists if it has any byte, or if a
+        // delimiter announced another field.
+        if start < data.len() || starts.len() > rows[rows.len() - 1] {
+            starts.push(start);
+            rows.push(starts.len());
+            start = data.len() + 1;
         }
+        starts.push(start);
 
-        let field_count_in_last_row = field_starts.len() - *row_field_offset.last().unwrap();
-        if field_start <= data_size as u32
-            && (field_count_in_last_row > 0 || (field_start as usize) < data_size)
-        {
-            field_starts.push(field_start);
-            field_ends.push(data_size as u32);
-            field_flags.push(if field_is_quoted { 1 } else { 0 });
-            row_field_offset.push(field_starts.len());
-            row_count += 1;
+        Csv {
+            data,
+            starts,
+            first_row: (self.header && rows.len() > 1) as usize,
+            rows,
+            quote: self.quote,
         }
+    }
+}
 
-        // Extract headers if configured
-        let mut headers = Vec::new();
-        let data_row_start = if self.has_header && row_count > 0 {
-            let h_start = row_field_offset[0];
-            let h_end = row_field_offset[1];
-            for fi in h_start..h_end {
-                let field = CsvField {
-                    start: field_starts[fi],
-                    end: field_ends[fi],
-                    quoted: field_flags[fi] != 0,
-                    quote_byte: self.quote_char,
-                };
-                headers.push(field.value(data));
-            }
-            1
-        } else {
-            0
-        };
+/// A parsed input. Holds offsets into the borrowed data, not copies.
+#[derive(Clone)]
+#[doc(alias = "CsvResult")]
+pub struct Csv<'d> {
+    data: &'d [u8],
+    /// Start of every field, then one more entry. A field ends one byte before
+    /// the next start, where its separator is.
+    starts: Vec<usize>,
+    /// Index into `starts` of every row's first field, then one more entry.
+    rows: Vec<usize>,
+    /// 1 if row 0 is the header.
+    first_row: usize,
+    quote: u8,
+}
 
-        Ok(CsvResult {
-            field_starts,
-            field_ends,
-            field_flags,
-            row_field_offset,
-            row_count,
-            data_row_start,
-            headers,
-            quote_byte: self.quote_char,
+impl<'d> Csv<'d> {
+    /// Number of data rows. The header does not count.
+    #[doc(alias = "row_count")]
+    pub fn len(&self) -> usize {
+        self.rows.len() - 1 - self.first_row
+    }
+
+    /// Whether there are no data rows.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The data row at `index`, or `None` past the end.
+    pub fn row(&self, index: usize) -> Option<Row<'_, 'd>> {
+        (index < self.len()).then(|| self.any_row(index + self.first_row))
+    }
+
+    /// Iterates over the data rows.
+    pub fn rows(&self) -> impl DoubleEndedIterator<Item = Row<'_, 'd>> + ExactSizeIterator {
+        (self.first_row..self.rows.len() - 1).map(|r| self.any_row(r))
+    }
+
+    /// The header row, if configured and present.
+    #[doc(alias = "headers")]
+    pub fn header(&self) -> Option<Row<'_, 'd>> {
+        (self.first_row == 1).then(|| self.any_row(0))
+    }
+
+    /// The index of the first column with this name in the header.
+    pub fn column(&self, name: &str) -> Option<usize> {
+        self.header()?.iter().position(|field| field == name)
+    }
+
+    fn any_row(&self, r: usize) -> Row<'_, 'd> {
+        Row {
+            csv: self,
+            first: self.rows[r],
+            len: self.rows[r + 1] - self.rows[r],
+        }
+    }
+
+    fn raw(&self, field: usize) -> &'d [u8] {
+        let start = self.starts[field];
+        let mut end = self.starts[field + 1] - 1;
+        // CR before LF belongs to the line ending.
+        if end > start && self.data.get(end) == Some(&b'\n') && self.data[end - 1] == b'\r' {
+            end -= 1;
+        }
+        &self.data[start..end]
+    }
+}
+
+impl std::fmt::Debug for Csv<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.rows()).finish()
+    }
+}
+
+/// One row of a [`Csv`].
+#[derive(Clone, Copy)]
+#[doc(alias = "CsvRow")]
+pub struct Row<'c, 'd> {
+    csv: &'c Csv<'d>,
+    first: usize,
+    len: usize,
+}
+
+impl<'c, 'd> Row<'c, 'd> {
+    /// Number of fields. At least one.
+    #[allow(clippy::len_without_is_empty)]
+    #[doc(alias = "field_count")]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// The value of a field as text, or `None` past the end of the row.
+    ///
+    /// Copies only if the field contains doubled quotes, or bytes that are not
+    /// UTF-8, which become U+FFFD. Use [`bytes`](Self::bytes) to see them.
+    pub fn get(&self, column: usize) -> Option<Cow<'d, str>> {
+        Some(match self.bytes(column)? {
+            Cow::Borrowed(bytes) => String::from_utf8_lossy(bytes),
+            Cow::Owned(bytes) => Cow::Owned(String::from_utf8_lossy(&bytes).into_owned()),
         })
     }
-}
 
-impl CsvParserBuilder {
-    /// Set the field delimiter (default: `,`).
-    pub fn delimiter(mut self, d: u8) -> Self {
-        self.delimiter = d;
-        self
-    }
-
-    /// Set the quote character (default: `"`).
-    pub fn quote(mut self, q: u8) -> Self {
-        self.quote = q;
-        self
-    }
-
-    /// Enable header row detection (default: false).
-    pub fn has_header(mut self, h: bool) -> Self {
-        self.has_header = h;
-        self
-    }
-
-    /// Override the SIMD backend.
-    pub fn backend(mut self, b: SimdBackend) -> Self {
-        self.backend = Some(b);
-        self
-    }
-
-    /// Build the CSV parser.
-    pub fn build(self) -> Result<CsvParser, CsvError> {
-        let mut builder = EngineBuilder::new()
-            .codepoints("quote", &[self.quote])
-            .codepoints("delim", &[self.delimiter])
-            .codepoints("lf", b"\n")
-            .codepoints("cr", b"\r")
-            // Scalar fallback filter (used by scalar/AVX2 backends)
-            .chunk_filter(quote_filter::csv_quote_filter, &["quote"]);
-
-        if let Some(backend) = self.backend {
-            builder = builder.backend(backend);
-        }
-
-        let result = builder
-            .build()
-            .map_err(|e| CsvError::BuildFailed(e.to_string()))?;
-
-        let literals = &result.literals;
-        let quote_lit = literals["quote"];
-        let mut engine = result.engine;
-
-        // Set inline SIMD filter for AVX-512 fast path
-        engine.set_inline_filter(findchars::engine::InlineFilter::CsvQuote { quote_lit });
-
-        Ok(CsvParser {
-            engine,
-            quote_lit,
-            delim_lit: literals["delim"],
-            newline_lit: literals["lf"],
-            cr_lit: literals["cr"],
-            quote_char: self.quote,
-            has_header: self.has_header,
-        })
-    }
-}
-
-/// Zero-copy CSV parse result.
-///
-/// Field boundaries are stored as byte offsets into the original data.
-/// String materialization is deferred until `CsvField::value()` is called.
-pub struct CsvResult {
-    field_starts: Vec<u32>,
-    field_ends: Vec<u32>,
-    field_flags: Vec<u8>,
-    row_field_offset: Vec<usize>,
-    row_count: usize,
-    data_row_start: usize,
-    headers: Vec<String>,
-    quote_byte: u8,
-}
-
-impl CsvResult {
-    fn empty() -> Self {
-        Self {
-            field_starts: Vec::new(),
-            field_ends: Vec::new(),
-            field_flags: Vec::new(),
-            row_field_offset: vec![0],
-            row_count: 0,
-            data_row_start: 0,
-            headers: Vec::new(),
-            quote_byte: b'"',
-        }
-    }
-
-    /// Number of data rows (excluding header if present).
-    pub fn row_count(&self) -> usize {
-        self.row_count.saturating_sub(self.data_row_start)
-    }
-
-    /// Access row `i` (0-indexed from data rows, excluding header).
-    pub fn row(&self, i: usize) -> CsvRow<'_> {
-        let actual_row = i + self.data_row_start;
-        let f_start = self.row_field_offset[actual_row];
-        let f_end = self.row_field_offset[actual_row + 1];
-        CsvRow {
-            result: self,
-            base: f_start,
-            field_count: f_end - f_start,
-        }
-    }
-
-    /// Column headers (empty if no header configured).
-    pub fn headers(&self) -> &[String] {
-        &self.headers
-    }
-}
-
-/// Zero-copy row view into a [`CsvResult`].
-pub struct CsvRow<'a> {
-    result: &'a CsvResult,
-    base: usize,
-    field_count: usize,
-}
-
-impl CsvRow<'_> {
-    /// Number of fields in this row.
-    pub fn field_count(&self) -> usize {
-        self.field_count
-    }
-
-    /// Get the string value of field at column `col`, materializing from `data`.
-    pub fn get(&self, col: usize, data: &[u8]) -> String {
-        self.field(col).value(data)
-    }
-
-    /// Get the field metadata at column `col`.
-    pub fn field(&self, col: usize) -> CsvField {
-        let fi = self.base + col;
-        CsvField {
-            start: self.result.field_starts[fi],
-            end: self.result.field_ends[fi],
-            quoted: self.result.field_flags[fi] != 0,
-            quote_byte: self.result.quote_byte,
-        }
-    }
-
-    /// Zero-copy raw bytes of field at column `col`.
-    pub fn raw_field<'d>(&self, col: usize, data: &'d [u8]) -> &'d [u8] {
-        let f = self.field(col);
-        &data[f.start as usize..f.end as usize]
-    }
-}
-
-/// A single CSV field with lazy string materialization.
-#[derive(Debug, Clone)]
-pub struct CsvField {
-    pub start: u32,
-    pub end: u32,
-    pub quoted: bool,
-    pub quote_byte: u8,
-}
-
-impl CsvField {
-    /// Materialize the field value as a String.
+    /// The value of a field: without its quotes, and with doubled quotes
+    /// reduced to one.
     ///
-    /// For quoted fields: strips outer quotes and unescapes `""` → `"`.
-    /// For unquoted fields: returns the raw bytes as a string.
-    pub fn value(&self, data: &[u8]) -> String {
-        let raw = &data[self.start as usize..self.end as usize];
-        if !self.quoted {
-            return String::from_utf8_lossy(raw).into_owned();
+    /// A field that starts with a quote but does not end with one is malformed
+    /// and returned as it is.
+    pub fn bytes(&self, column: usize) -> Option<Cow<'d, [u8]>> {
+        let quote = self.csv.quote;
+        let raw = self.raw(column)?;
+        let inner = match raw {
+            [first, inner @ .., last] if *first == quote && *last == quote => inner,
+            _ => return Some(Cow::Borrowed(raw)),
+        };
+        if !inner.contains(&quote) {
+            return Some(Cow::Borrowed(inner));
         }
-        // Strip outer quotes
-        let inner =
-            if raw.len() >= 2 && raw[0] == self.quote_byte && raw[raw.len() - 1] == self.quote_byte
-            {
-                &raw[1..raw.len() - 1]
-            } else {
-                raw
-            };
-        // Unescape doubled quotes
-        let qb = self.quote_byte;
-        let mut result = Vec::with_capacity(inner.len());
-        let mut i = 0;
-        while i < inner.len() {
-            if inner[i] == qb && i + 1 < inner.len() && inner[i + 1] == qb {
-                result.push(qb);
-                i += 2;
-            } else {
-                result.push(inner[i]);
-                i += 1;
+        let mut value = Vec::with_capacity(inner.len());
+        let mut rest = inner.iter().peekable();
+        while let Some(&b) = rest.next() {
+            value.push(b);
+            if b == quote {
+                rest.next_if_eq(&&quote);
             }
         }
-        String::from_utf8_lossy(&result).into_owned()
+        Some(Cow::Owned(value))
     }
 
-    /// Raw byte slice (zero-copy, no unescaping).
-    pub fn raw_slice<'d>(&self, data: &'d [u8]) -> &'d [u8] {
-        &data[self.start as usize..self.end as usize]
+    /// The field exactly as in the input, including quotes.
+    #[doc(alias = "raw_field")]
+    pub fn raw(&self, column: usize) -> Option<&'d [u8]> {
+        (column < self.len).then(|| self.csv.raw(self.first + column))
+    }
+
+    /// Iterates over the values of all fields, like [`get`](Self::get).
+    pub fn iter(&self) -> impl Iterator<Item = Cow<'d, str>> + use<'c, 'd> {
+        let row = *self;
+        (0..self.len).filter_map(move |column| row.get(column))
     }
 }
 
-/// Errors from CSV parsing.
-#[derive(Debug, thiserror::Error)]
-pub enum CsvError {
-    #[error("engine build failed: {0}")]
-    BuildFailed(String),
+impl std::fmt::Debug for Row<'_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(self.iter()).finish()
+    }
 }
+
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+struct Readme;

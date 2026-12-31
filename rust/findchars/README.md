@@ -1,58 +1,51 @@
 # findchars
 
-High-performance SIMD character detection in byte sequences. Detects ASCII and
-multi-byte UTF-8 characters at ~2 GB/s per core using `std::arch` intrinsics
-(AVX-512, AVX2, NEON, with a scalar reference fallback). A Z3 constraint solver
-finds optimal shuffle-mask configurations at engine-construction time; the
-runtime engine executes detection at full vector width.
-
-Part of [libfindchars](https://github.com/debe/libfindchars), which also ships a
-Java implementation conforming to the same language-agnostic specification.
-
-## Z3 dependency
-
-`findchars` depends on [`findchars-solver`](https://crates.io/crates/findchars-solver),
-which runs the Z3 SMT solver when an engine is built (not per `find()` call).
-Z3 is compiled from vendored source on first build — expect ~5 minutes and a
-working C++ toolchain plus CMake; the result is cached. A future direction is a
-runtime-only core that consumes precompiled search configurations, which would
-make the solver optional.
-
-## Quick start
+Finds sets of bytes and UTF-8 characters in large inputs with SIMD instructions
+(AVX-512, AVX2, NEON). For tokenizers and parsers that need every comma, quote
+and newline of an input in one pass.
 
 ```rust
-use findchars::{EngineBuilder, MatchStorage};
+use findchars::{Engine, Matches};
 
-let result = EngineBuilder::new()
-    .codepoints("whitespace", &[b'\t', b'\n', b' '])
-    .range("digits", b'0', b'9')
-    .build()
-    .expect("solver failed");
+let engine = Engine::builder()
+    .bytes("separator", b",;")
+    .char("euro", '€')
+    .range("digit", b'0'..=b'9')
+    .build().unwrap();
 
-let mut storage = MatchStorage::new(256);
-let view = result.engine.find(b"hello\t42\n", &mut storage);
-
-for i in 0..view.len() {
-    println!("match at {} literal {}", view.position(i), view.literal(i));
+let mut matches = Matches::new(); // reuse it for the next input
+for m in engine.find("a,5€".as_bytes(), &mut matches) {
+    println!("{} at {}", engine.name(m.target), m.position);
 }
 ```
 
-`EngineBuilder` also supports `.codepoint("name", cp)` for individual ASCII or
-multi-byte UTF-8 codepoints, and `.chunk_filter(...)` for stateful VPA filters.
-`result.literals` maps each target name to its solver-assigned literal byte.
+- **No dependencies**, no build script. Rust 1.94 or newer.
+- **Build once, scan often.** An `Engine` is immutable and can be shared between threads.
+- **Same result everywhere**: targets are numbered in declaration order, and every
+  backend returns what a byte-by-byte search would.
+- **Verified**: every lookup table is checked for all 256 bytes before use, and the
+  scan loop is modelled and proved correct in Lean.
 
-## SIMD backends
+## When you need z3
 
-Auto-detected at engine construction time, overridable with
-`EngineBuilder::backend(...)`:
+Small configurations build on their own. Larger ones need the
+[z3](https://github.com/Z3Prover/z3) program **while building the engine**, not
+while scanning. If it is missing, the error says so. Your options:
 
-| Backend | Vector width | Selection |
-|---------|--------------|-----------|
-| AVX-512 (VBMI2) | 64 bytes | preferred on x86_64 when available |
-| AVX2 | 32 bytes | x86_64 fallback |
-| NEON | 16 bytes | aarch64 |
-| Scalar | 16 bytes | reference fallback (testing) |
+| Option | How |
+|---|---|
+| Install it | `brew install z3`, `apt install z3` or `pip install z3-solver` |
+| Name its path | `FINDCHARS_Z3=/path/to/z3` |
+| Avoid it in production | Save `builder.solve_tables()?.to_string()` once, then `builder.tables(saved.parse()?)` |
 
-## License
+## Which crate?
 
-Apache-2.0
+| You need | Use |
+|---|---|
+| The next occurrence of 1 to 3 bytes | `memchr` |
+| Words or patterns | `aho-corasick`, `regex` |
+| Every occurrence of many bytes, characters or ranges, told apart | `findchars` |
+| CSV | [`findchars-csv`](https://crates.io/crates/findchars-csv) |
+
+[Documentation](https://docs.rs/findchars) ·
+[Website](https://debe.github.io/libfindchars/) · Apache-2.0

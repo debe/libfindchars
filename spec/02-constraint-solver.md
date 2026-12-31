@@ -48,15 +48,18 @@ Solving always terminates. Each solver query has a time budget, enforced even wh
 
 **Priority:** MUST
 
-Give each class its own single bit below `W` and OR that bit into the `LO` and `HI` entries of its bytes. When every class holds one byte, this is always valid. With several bytes per class, a byte outside the class can combine one member's low nibble with another's high nibble, so the result must pass [SOLVE-001].
+Picture all 256 bytes as a grid of low by high nibbles. Give a bit of the raw value to some low nibbles in `LO` and some high nibbles in `HI`, and the bytes whose raw value has that bit form a **rectangle** of the grid: exactly those columns crossed with those rows.
 
-It handles at most `log2(W)` classes: 4, 5 or 6 for 16-, 32- and 64-byte vectors. It is tried first and never needs a solver.
+Each class is divided into disjoint rectangles: high nibbles that occur with the same low nibbles form one. Every rectangle gets its own bit below `W`, and the clean table maps all rectangles of a class to the same value. The result always passes [SOLVE-001].
+
+It handles at most `log2(W)` rectangles in total: 4, 5 or 6 for 16-, 32- and 64-byte vectors. It is tried first and never needs a solver.
 
 **Acceptance Criteria:**
 1. Up to `log2(W)` single-byte classes always succeed
-2. A set the construction handles builds without a solver installed
+2. The set space, tab, CR, LF succeeds at every width (two rectangles)
+3. A configuration the construction handles builds without a solver installed
 
-**Test derivation:** Random single-byte sets at the limit for each width, with no solver available.
+**Test derivation:** Random single-byte sets at the limit for each width, and everyday sets, with no solver available.
 
 ---
 
@@ -72,7 +75,7 @@ When direct construction fails and no solver is available, the build fails. The 
 
 **Acceptance Criteria:**
 1. Configurations beyond the capacity of one group build when a solver is available
-2. The groups together cover every class exactly once
+2. Every target byte is covered by exactly one group
 3. Without a solver, a configuration that needs one fails with that error rather than silently using more groups
 
 **Test derivation:** Build sets of 1 to 60 targets for each width with a solver; repeat without one.
@@ -83,10 +86,10 @@ When direct construction fails and no solver is available, the build fails. The 
 
 **Priority:** MUST
 
-Splitting halves the number of classes, so it ends at groups with a single class. A single class that direct construction and the solver both failed to handle is divided once more, into its bytes per high nibble. Direct construction always handles such a part: with only one high nibble involved, no unwanted combination exists.
+Splitting halves the number of classes, so it ends at groups with a single class. A single class that direct construction and the solver both failed to handle has too many rectangles for one group. Its rectangles are spread over several groups, `log2(W)` in each.
 
 **Acceptance Criteria:**
-1. Any class, up to all 128 ASCII bytes, is covered by at most 8 groups
+1. Any class, up to all 128 ASCII bytes, is covered by at most two groups
 2. Every valid configuration of up to 255 targets builds when a solver is available, even if every query times out
 
 **Test derivation:** Use a solver stub that always answers `unknown` and build large configurations.
