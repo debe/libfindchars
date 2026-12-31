@@ -1,5 +1,4 @@
 import Findchars.X86
-import Findchars.Neon
 
 /-!
 # AVX2
@@ -233,7 +232,7 @@ theorem bits_spec (v : Y) (j : Nat) :
   by_cases h : j < 32
   · have h' : j < 64 := by omega
     unfold cmpeq_epi8 Reg.splat
-    rw [Reg.lane_compare _ _ _ j h, Reg.lane_of _ h, Neon.getLsbD_ofBool _ _ (by decide)]
+    rw [Reg.lane_compare _ _ _ j h, Reg.lane_of _ h, getLsbD_ofBool _ _ (by decide)]
     simp [h, h', bne]
   · simp [h]
 

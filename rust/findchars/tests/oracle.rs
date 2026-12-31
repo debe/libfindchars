@@ -98,6 +98,71 @@ fn check(kinds: &[Kind], rng: &mut StdRng) -> bool {
     true
 }
 
+/// Cases whose results Lean computed from the definition it proves the scan
+/// loop against. `lake exe corpus` in `lean/` writes the file.
+#[test]
+fn engine_001_reproduces_the_lean_corpus() {
+    let root = env!("CARGO_MANIFEST_DIR");
+    if std::path::Path::new(root)
+        .join(".cargo_vcs_info.json")
+        .exists()
+    {
+        return; // the published crate does not contain the shared files
+    }
+    let text = std::fs::read_to_string(format!("{root}/../../spec/corpus/scan.txt")).unwrap();
+    let unhex = |text: &str| -> Vec<u8> {
+        let digits = text.as_bytes().chunks(2);
+        digits
+            .map(|d| u8::from_str_radix(std::str::from_utf8(d).unwrap(), 16).unwrap())
+            .collect()
+    };
+    let mut matches = Matches::new();
+    for case in text.split("\ncase ").skip(1) {
+        let mut lines = case.lines();
+        let quote = lines.next().unwrap();
+        let mut kinds = Vec::new();
+        let mut inputs = Vec::new();
+        for line in lines {
+            let (key, rest) = line.split_once(' ').unwrap();
+            match key {
+                "bytes" => kinds.push(Kind::Bytes(unhex(rest))),
+                "char" => kinds.push(Kind::Char(char::from_u32(rest.parse().unwrap()).unwrap())),
+                "range" => {
+                    let bounds = unhex(&rest.replace(' ', ""));
+                    kinds.push(Kind::Range(bounds[0], bounds[1]));
+                }
+                _ => {
+                    let (data, expected) = rest.split_once('=').unwrap();
+                    let expected = expected.split_whitespace().map(|m| {
+                        let (at, target) = m.split_once(':').unwrap();
+                        (at.parse().unwrap(), target.parse().unwrap())
+                    });
+                    inputs.push((
+                        unhex(data.trim()),
+                        expected.collect::<Vec<(usize, usize)>>(),
+                    ));
+                }
+            }
+        }
+        assert!(!inputs.is_empty());
+        for backend in backends() {
+            let mut builder = builder(&kinds).backend(backend);
+            if quote != "-" {
+                builder = builder.suppress_quoted(&format!("t{quote}"));
+            }
+            let engine = match builder.build() {
+                Ok(engine) => engine,
+                Err(BuildError::SolverUnavailable { .. }) => continue,
+                Err(e) => panic!("{kinds:?}: {e}"),
+            };
+            for (data, expected) in &inputs {
+                let actual = found(&engine, data, &mut matches);
+                assert_eq!(&actual, expected, "{backend:?} {kinds:?} {data:02X?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn chosen_configurations() {
     use Kind::*;

@@ -1,5 +1,4 @@
 import Findchars.X86
-import Findchars.Neon
 
 /-!
 # AVX-512

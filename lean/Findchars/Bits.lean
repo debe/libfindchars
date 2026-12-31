@@ -49,6 +49,11 @@ theorem lane_eq_ofBool {n : Nat} (m : Mask n) (i : Nat) : m.1.lane i = ofBool (m
 @[simp] theorem ofBool_xor (a b : Bool) : ofBool a ^^^ ofBool b = ofBool (a ^^ b) := by
   cases a <;> cases b <;> decide
 @[simp] theorem ofBool_not (a : Bool) : ~~~ofBool a = ofBool (!a) := by cases a <;> decide
+theorem ofBool_ne_zero (b : Bool) : (ofBool b != 0) = b := by cases b <;> decide
+
+theorem getLsbD_ofBool (b : Bool) : ∀ j < 8, (ofBool b).getLsbD j = b := by
+  cases b <;> decide
+
 theorem ofBool_and_byte (a : Bool) (b : Byte) : ofBool a &&& b = if a then b else 0 := by
   cases a
   · simp [ofBool]
@@ -323,36 +328,46 @@ theorem filter_spread (per w : Nat) (hp : 0 < per) (t : Nat → Bool) (u : Nat �
     by_cases hw : u w = true <;> simp [hw, Nat.mul_div_cancel _ hp]
 
 /-- The emit loop is correct for every layout of the bits. -/
-theorem emitBits_correct (per : Nat) (S : Isa) (hp : S.W * per ≤ 64) (h0 : 0 < per) (v : S.V)
+theorem emitBits_lanes (per w : Nat) (hp : w * per ≤ 64) (h0 : 0 < per) (lane : Nat → Byte)
     (base : Nat) (bits : BitVec 64)
     (h : ∀ j < 64, bits.getLsbD j =
-      (decide (j < S.W * per) && (decide (j % per = 0) && S.lane v (j / per) != 0))) :
-    emitBits per (S.lane v) base bits = emitLanes base (S.lanes v) := by
-  rw [emitBits_eq, emitLanes_eq, lanes_length]
+      (decide (j < w * per) && (decide (j % per = 0) && lane (j / per) != 0))) :
+    emitBits per lane base bits = emitLanes base ((List.range w).map lane) := by
+  rw [emitBits_eq, emitLanes_eq]
+  simp only [List.length_map, List.length_range]
   have cut : (List.range 64).filter bits.getLsbD =
-      (List.range (S.W * per)).filter bits.getLsbD := by
-    obtain ⟨d, hd⟩ : ∃ d, 64 = S.W * per + d := ⟨64 - S.W * per, by omega⟩
-    rw [show List.range 64 = List.range (S.W * per + d) by rw [← hd], List.range_add,
+      (List.range (w * per)).filter bits.getLsbD := by
+    obtain ⟨d, hd⟩ : ∃ d, 64 = w * per + d := ⟨64 - w * per, by omega⟩
+    rw [show List.range 64 = List.range (w * per + d) by rw [← hd], List.range_add,
       List.filter_append]
-    have : ((List.range d).map (S.W * per + ·)).filter bits.getLsbD = [] := by
+    have : ((List.range d).map (w * per + ·)).filter bits.getLsbD = [] := by
       simp only [List.filter_eq_nil_iff, List.mem_map, List.mem_range]
       rintro x ⟨j, hj, rfl⟩
       rw [h _ (by omega)]
-      have : ¬ S.W * per + j < S.W * per := by omega
+      have : ¬ w * per + j < w * per := by omega
       simp [this]
     rw [this, List.append_nil]
-  have sp := filter_spread per S.W h0 bits.getLsbD (fun i => S.lane v i != 0) (by
+  have sp := filter_spread per w h0 bits.getLsbD (fun i => lane i != 0) (by
     intro j hj; rw [h j (by omega)]; simp [hj])
-  have eq : (List.range S.W).filter (fun i => (S.lanes v).getD i 0 != 0) =
-      (List.range S.W).filter fun i => S.lane v i != 0 :=
-    List.filter_congr fun i hi => by rw [lanes_getD _ _ (List.mem_range.mp hi)]
+  have get : ∀ i < w, ((List.range w).map lane).getD i 0 = lane i := by
+    intro i hi; simp [List.getD, hi]
+  have eq : (List.range w).filter (fun i => ((List.range w).map lane).getD i 0 != 0) =
+      (List.range w).filter fun i => lane i != 0 :=
+    List.filter_congr fun i hi => by rw [get _ (List.mem_range.mp hi)]
   rw [cut, eq, ← sp, List.map_map]
   apply List.map_congr_left
   intro j hj
   have hj := List.mem_range.mp (List.mem_filter.mp hj).1
-  have : j / per < S.W := (Nat.div_lt_iff_lt_mul h0).mpr hj
+  have : j / per < w := (Nat.div_lt_iff_lt_mul h0).mpr hj
   simp only [Function.comp_apply]
-  rw [lanes_getD _ _ this]
+  rw [get _ this]
+
+theorem emitBits_correct (per : Nat) (S : Isa) (hp : S.W * per ≤ 64) (h0 : 0 < per) (v : S.V)
+    (base : Nat) (bits : BitVec 64)
+    (h : ∀ j < 64, bits.getLsbD j =
+      (decide (j < S.W * per) && (decide (j % per = 0) && S.lane v (j / per) != 0))) :
+    emitBits per (S.lane v) base bits = emitLanes base (S.lanes v) :=
+  emitBits_lanes per S.W hp h0 (S.lane v) base bits h
 
 /-! ## Groups in memory -/
 

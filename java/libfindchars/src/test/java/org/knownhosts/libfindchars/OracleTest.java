@@ -4,11 +4,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Random;
 import java.util.stream.IntStream;
@@ -33,6 +37,10 @@ class OracleTest {
     }
 
     private static Engine build(List<Target> targets, int bits) {
+        return builder(targets, bits).build();
+    }
+
+    private static EngineBuilder builder(List<Target> targets, int bits) {
         var builder = Engine.builder().vectorBits(bits);
         for (int i = 0; i < targets.size(); i++) {
             var name = "t" + i;
@@ -48,7 +56,55 @@ class OracleTest {
                 case Target.Range(_, int from, int to) -> builder.range(name, from, to);
             }
         }
-        return builder.build();
+        return builder;
+    }
+
+    /// Cases whose results Lean computed from the definition it proves the scan
+    /// loop against. `lake exe corpus` in `lean/` writes the file.
+    @ParameterizedTest
+    @ValueSource(ints = {128, 256, 512})
+    void reproducesTheLeanCorpus(int bits) throws IOException {
+        var hex = HexFormat.of();
+        var text = Files.readString(Path.of("../../spec/corpus/scan.txt"));
+        var matches = new Matches();
+        for (var part : text.substring(text.indexOf("\ncase ") + 6).split("\ncase ")) {
+            var lines = part.lines().toList();
+            var targets = new ArrayList<Target>();
+            for (var line : lines) {
+                var words = line.split(" ");
+                switch (words[0]) {
+                    case "bytes" -> targets.add(bytes(new String(
+                            hex.parseHex(words[1]), StandardCharsets.ISO_8859_1)));
+                    case "char" -> targets.add(character(Integer.parseInt(words[1])));
+                    case "range" -> targets.add(range(
+                            HexFormat.fromHexDigits(words[1]), HexFormat.fromHexDigits(words[2])));
+                    default -> { }
+                }
+            }
+            var builder = builder(targets, bits);
+            if (!lines.getFirst().equals("-")) {
+                builder.suppressQuoted("t" + lines.getFirst());
+            }
+            Engine engine;
+            try {
+                engine = builder.build();
+            } catch (BuildException e) {
+                assertEquals("FC009", e.code(), e.getMessage());
+                continue;
+            }
+            var inputs = lines.stream().filter(line -> line.startsWith("data ")).toList();
+            assertTrue(!inputs.isEmpty());
+            for (var line : inputs) {
+                var sides = line.substring(5).split("=", 2);
+                var expected = Arrays.stream(sides[1].trim().split(" "))
+                        .filter(m -> !m.isEmpty())
+                        .map(m -> m.split(":"))
+                        .map(m -> new Match(Long.parseLong(m[0]), Integer.parseInt(m[1])))
+                        .toList();
+                var data = MemorySegment.ofArray(hex.parseHex(sides[0].trim()));
+                assertEquals(expected, list(engine.find(data, matches)), () -> targets + " " + line);
+            }
+        }
     }
 
     private static boolean matches(Target target, byte[] data, int at) {

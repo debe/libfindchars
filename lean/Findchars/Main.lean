@@ -1,8 +1,5 @@
 import Findchars.Derive
 import Findchars.Solve
-import Findchars.Neon
-import Findchars.Avx2
-import Findchars.Avx512
 
 /-!
 # The engine finds what the reference search finds
@@ -340,14 +337,12 @@ theorem find_eq_filtered {S : Isa} (L : S.Lawful) {targets : List Target} (v : V
     List.map_congr_left fun i hi => eval_eq v e data i (List.mem_range.mp hi)
   rw [this]
 
-/-- The engine returns exactly the matches of the reference search, for every
-valid configuration, every input of any length, and every table that passed the
-check, on any instruction set that satisfies the laws. -/
+/-- Without a filter, the lanes hold exactly the matches of the reference search. -/
 @[req "ENGINE-005"]
-theorem find_correct {S : Isa} (L : S.Lawful) {targets : List Target} (v : Valid targets)
-    (e : Engine S.W targets) (noFilter : e.plan.quote = none) (data : List Byte) :
-    (find S e.plan (e.fits v L) data).map decode = spec targets data := by
-  rw [find_eq_filtered L v, noFilter, quoteScan_none, emitLanes_eq]
+theorem lanes_decode {targets : List Target} (v : Valid targets) (data : List Byte) :
+    (emitLanes 0 (quoteScan none false
+      ((List.range data.length).map (storedAt targets data))).1).map decode = spec targets data := by
+  rw [quoteScan_none, emitLanes_eq]
   simp only [List.length_map, List.length_range, List.map_map, Nat.zero_add]
   unfold spec
   have count := v.count
@@ -367,69 +362,5 @@ theorem find_correct {S : Isa} (L : S.Lawful) {targets : List Target} (v : Valid
     have : storedAt targets data i = stored j := by unfold storedAt; rw [h]
     simp only [Function.comp_apply, get, this, bne_iff_ne, ne_eq, stored_ne_zero hj,
       not_false_eq_true, if_true, decode_stored hj, Option.map_some]
-
-/-- `EngineBuilder::build`, without a filter. -/
-def build (w : Nat) (ask : List ByteClass → Except String (Option Answer))
-    (targets : List Target) : Except String Plan :=
-  if valid targets then do
-    let rounds ← (needs targets).rounds.mapM (solveRound w ask)
-    return ⟨rounds, (needs targets).chars, (needs targets).ranges, none⟩
-  else .error "invalid configuration"
-
-theorem mapM_ok {α β : Type} (f : α → Except String β) (l : List α) (r : List β)
-    (h : l.mapM f = .ok r) : ∃ e : r.length = l.length,
-      ∀ i (hi : i < r.length), f (l[i]'(e ▸ hi)) = .ok r[i] := by
-  induction l generalizing r with
-  | nil => rw [List.mapM_nil] at h; cases h; exact ⟨rfl, fun i hi => by cases hi⟩
-  | cons a l ih =>
-    rw [List.mapM_cons] at h
-    cases ha : f a with
-    | error e => rw [ha] at h; cases h
-    | ok b =>
-      cases hl : l.mapM f with
-      | error e => rw [ha, hl] at h; cases h
-      | ok bs =>
-        rw [ha, hl] at h; cases h
-        obtain ⟨e, hall⟩ := ih bs hl
-        refine ⟨by simp [e], fun i hi => ?_⟩
-        cases i with
-        | zero => exact ha
-        | succ i => exact hall i (by simpa using hi)
-
-/-- Whatever z3 answers, an engine that builds is a correct engine. -/
-theorem build_correct {S : Isa} (L : S.Lawful) (h2 : 2 ≤ S.W)
-    (ask : List ByteClass → Except String (Option Answer)) (targets : List Target) (p : Plan)
-    (h : build S.W ask targets = .ok p) :
-    ∃ f : Fits S p, ∀ data, (find S p f data).map decode = spec targets data := by
-  unfold build at h
-  split at h
-  · next hv =>
-    have v := valid_iff hv
-    cases hr : (needs targets).rounds.mapM (solveRound S.W ask) with
-    | error e => rw [hr] at h; cases h
-    | ok rounds =>
-      rw [hr] at h; cases h
-      obtain ⟨len, each⟩ := mapM_ok _ _ _ hr
-      have le := L.le
-      let e : Engine S.W targets :=
-        { plan := ⟨rounds, (needs targets).chars, (needs targets).ranges, none⟩
-          chars := rfl, ranges := rfl, rounds := len
-          solves := fun r hr => solveRound_solves (by omega) h2 ask _
-            ((needs_inv v).separate _ (List.getElem_mem _)).disjoint _ (each r hr)
-          quote := by simp }
-      exact ⟨e.fits v L, fun data => find_correct L v e rfl data⟩
-  · cases h
-
-/-- An engine that builds returns exactly what the reference search returns. -/
-def Correct (S : Isa) : Prop :=
-  ∀ (ask : List ByteClass → Except String (Option Answer)) (targets : List Target) (p : Plan),
-    build S.W ask targets = .ok p →
-    ∃ f : Fits S p, ∀ data, (find S p f data).map decode = spec targets data
-
-theorem neon_correct : Correct Neon.isa := build_correct Neon.lawful (by decide)
-
-theorem avx2_correct : Correct Avx2.isa := build_correct Avx2.lawful (by decide)
-
-theorem avx512_correct : Correct Avx512.isa := build_correct Avx512.lawful (by decide)
 
 end Findchars

@@ -133,8 +133,6 @@ theorem max_fold (l : List Nat) (t : Nat → Bool) (f : Nat → Byte) (h : ∀ i
       cases a <;> cases t x <;> decide
     rw [List.foldl_cons, h, this, ih, List.any_cons, Bool.or_assoc]
 
-theorem ofBool_ne_zero (b : Bool) : (ofBool b != 0) = b := by cases b <;> decide
-
 theorem all_spec (m : Mask 16) : (vminvq_u8 m.1 != 0) = true ↔ ∀ i < 16, m.truth i = true := by
   have := min_fold (List.range 16) m.truth m.1.lane (lane_eq_ofBool m) true
   unfold vminvq_u8
@@ -172,9 +170,6 @@ theorem lookup_lane (v : Q) (g : Group) (h : g.check 16 = true) (i : Nat) (hi : 
 
 theorem spread_mask : ∀ j < 64, BitVec.getLsbD (0x1111111111111111 : BitVec 64) j = decide (j % 4 = 0) := by
   decide
-
-theorem getLsbD_ofBool (b : Bool) : ∀ j < 8, (ofBool b).getLsbD j = b := by
-  cases b <;> decide
 
 theorem bits_spec (v : Q) (j : Nat) (hj : j < 64) :
     (bits v).getLsbD j = (decide (j % 4 = 0) && v.lane (j / 4) != 0) := by

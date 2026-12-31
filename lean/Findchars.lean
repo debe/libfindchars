@@ -8,9 +8,13 @@ import Findchars.Neon
 import Findchars.X86
 import Findchars.Avx2
 import Findchars.Avx512
+import Findchars.Portable
 import Findchars.Utf8
 import Findchars.Config
 import Findchars.Needs
 import Findchars.Derive
 import Findchars.Solve
 import Findchars.Main
+import Findchars.Quotes
+import Findchars.Jvm
+import Findchars.Correct
