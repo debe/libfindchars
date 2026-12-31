@@ -1,14 +1,15 @@
-import Findchars.Tables
+import Findchars.Bits
 
 /-!
-# The scan loop
+# The Rust scan loop
 
 Models `rust/findchars/src/kernel/mod.rs`, function by function, over any
 instruction set that satisfies `Isa.Lawful`. A load takes a proof that it stays
 inside its buffer, so the loop could not be stated if it read out of bounds.
+The result does not depend on where chunks begin: it equals one sequential pass.
 -/
 
-namespace Findchars
+namespace Findchars.Rust
 
 /-- The vector operations of the `Simd` trait. `V` holds `W` bytes, `M` one
 truth value per lane. -/
@@ -35,16 +36,6 @@ structure Isa where
   prefixXor : M → M
   emit : V → Nat → List (Nat × Byte)
 
-/-- The non-zero lanes with their offsets; lane 0 is at `base`. -/
-def emitLanes (base : Nat) : List Byte → List (Nat × Byte)
-  | [] => []
-  | b :: l => if b = 0 then emitLanes (base + 1) l else (base, b) :: emitLanes (base + 1) l
-
-/-- `t 0 ^ … ^ t i`. -/
-def parity (t : Nat → Bool) : Nat → Bool
-  | 0 => t 0
-  | i + 1 => parity t i ^^ t (i + 1)
-
 def Isa.lanes (S : Isa) (v : S.V) : List Byte := (List.range S.W).map (S.lane v)
 
 /-- What the loop needs to know about an instruction set. -/
@@ -68,28 +59,6 @@ structure Isa.Lawful (S : Isa) : Prop where
   last : ∀ m, S.last m = S.truth m (S.W - 1)
   prefixXor : ∀ m, ∀ i < S.W, S.truth (S.prefixXor m) i = parity (S.truth m) i
   emit : ∀ v base, S.emit v base = emitLanes base (S.lanes v)
-
-/-- A multi-byte character: it matches where round 0 yields `lead` and round
-`r` yields `rest[r - 1]`. -/
-structure CharGate where
-  lead : Byte
-  rest : List Byte
-  stored : Byte
-
-structure RangeGate where
-  lo : Byte
-  hi : Byte
-  stored : Byte
-
-/-- What an engine executes. `quote` is the built-in quote filter. -/
-structure Plan where
-  rounds : List (List Group)
-  chars : List CharGate
-  ranges : List RangeGate
-  quote : Option Byte
-
-/-- How many bytes past its chunk a scan reads. -/
-def Plan.look (p : Plan) : Nat := p.rounds.length - 1
 
 section Loop
 variable (S : Isa)
@@ -186,46 +155,6 @@ def find (p : Plan) (f : Fits S p) (data : List Byte) : List (Nat × Byte) :=
   scan S p f data 0 false
 
 end Loop
-
-/-! ## The same, one lane at a time -/
-
-/-- What one round yields for a byte. -/
-def roundValue (groups : List Group) (b : Byte) : Byte :=
-  groups.foldl (fun found g => found ||| g.wanted b) 0
-
-def gateHolds (p : Plan) (at' : Nat → Byte) (c : CharGate) : Bool :=
-  (roundValue (p.rounds.headD []) (at' 0) == c.lead) &&
-  (c.rest.zipIdx 1).all fun x => roundValue (p.rounds.getD x.2 []) (at' x.2) == x.1
-
-/-- What a lane holds, given the bytes from there on. -/
-def Plan.eval (p : Plan) (at' : Nat → Byte) : Byte :=
-  let first := roundValue (p.rounds.headD []) (at' 0)
-  let found :=
-    if p.chars.isEmpty then first
-    else p.chars.foldl (fun found c => found ||| if gateHolds p at' c then c.stored else 0)
-      (if at' 0 < 128 then first else 0)
-  p.ranges.foldl (fun found r =>
-    found ||| if decide (r.lo ≤ at' 0) && decide (at' 0 ≤ r.hi) then r.stored else 0) found
-
-/-- The quote filter as a sequential scan: `inside` flips at each quote; quotes
-stay, other matches inside a region are dropped. -/
-def quoteScan (quote : Option Byte) (inside : Bool) : List Byte → List Byte × Bool
-  | [] => ([], inside)
-  | b :: l =>
-    match quote with
-    | none => (b :: l, inside)
-    | some q =>
-      let inside' := inside ^^ (b == q)
-      let r := quoteScan quote inside' l
-      ((if b == q || !inside' then b else 0) :: r.1, r.2)
-
-/-- A plan whose tables passed the check, and whose characters never match at an
-ASCII byte. -/
-structure Plan.Checked (p : Plan) (w : Nat) : Prop where
-  groups : ∀ gs ∈ p.rounds, ∀ g ∈ gs, g.check w = true
-  chars : ∀ c ∈ p.chars, ∀ b : Byte, b < 128 → roundValue (p.rounds.headD []) b ≠ c.lead
-  lengths : ∀ c ∈ p.chars, c.rest.length < p.rounds.length
-  quote : p.quote ≠ some 0
 
 section Proofs
 variable {S : Isa} (L : S.Lawful)
@@ -353,4 +282,171 @@ theorem lane_chunk {p : Plan} (c : p.Checked S.W) (mem : List Byte) (off : Nat)
 
 end Proofs
 
-end Findchars
+section
+variable {S : Isa} (L : S.Lawful)
+
+theorem lanes_length (v : S.V) : (S.lanes v).length = S.W := by simp [Isa.lanes]
+
+theorem lanes_getElem (v : S.V) (i : Nat) (h : i < (S.lanes v).length) :
+    (S.lanes v)[i] = S.lane v i := by simp [Isa.lanes]
+
+theorem lanes_getD (v : S.V) (i : Nat) (h : i < S.W) : (S.lanes v).getD i 0 = S.lane v i := by
+  simp [Isa.lanes, List.getD, h]
+
+include L
+
+/-- One chunk of the filter equals the sequential scan of its lanes. -/
+theorem lanes_filter (quote : Option Byte) (v : S.V) (inside : Bool) :
+    (S.lanes (filter S quote v inside).1, (filter S quote v inside).2) =
+      quoteScan quote inside (S.lanes v) := by
+  cases quote with
+  | none => rw [quoteScan_none]; rfl
+  | some q =>
+    have hq : ∀ i < S.W, S.truth (S.eq v (S.splat q)) i = (S.lane v i == q) := by
+      intro i hi; rw [L.eq _ _ i hi, L.splat _ i hi]
+    have hp : ∀ i < S.W, S.truth (S.prefixXor (S.eq v (S.splat q))) i =
+        parity (fun j => (S.lanes v).getD j 0 == q) i := by
+      intro i hi
+      rw [L.prefixXor _ i hi]
+      refine parity_congr i fun j hj => ?_
+      rw [hq j (by omega), lanes_getD _ _ (by omega)]
+    have hr : ∀ i < S.W, S.truth (if inside then S.not (S.prefixXor (S.eq v (S.splat q)))
+        else S.prefixXor (S.eq v (S.splat q))) i =
+        (inside ^^ parity (fun j => (S.lanes v).getD j 0 == q) i) := by
+      intro i hi
+      cases inside
+      · simp [hp i hi]
+      · simp [L.not _ i hi, hp i hi]
+    unfold filter
+    simp only
+    split
+    · next h =>
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
+      obtain ⟨rfl, hany⟩ := h
+      rw [quoteScan_no_quote]
+      intro b hb e
+      simp only [Isa.lanes, List.mem_map, List.mem_range] at hb
+      obtain ⟨i, hi, rfl⟩ := hb
+      have := (L.any (S.eq v (S.splat q))).mpr ⟨i, hi, by rw [hq i hi]; simpa using e⟩
+      rw [this] at hany; cases hany
+    · refine Prod.ext ?_ ?_
+      · apply List.ext_getElem
+        · rw [quoteScan_length, lanes_length, lanes_length]
+        · intro i h1 h2
+          have hi : i < S.W := by simpa [lanes_length] using h1
+          rw [quoteScan_getElem q inside _ i (by rw [lanes_length]; exact hi)]
+          rw [lanes_getElem, lanes_getElem, L.keep _ _ i hi, L.either _ _ i hi, L.not _ i hi,
+            hq i hi, hr i hi]
+      · have hpos := L.pos
+        rw [quoteScan_state q inside _ (by rw [lanes_length]; exact hpos), lanes_length, L.last]
+        exact hr _ (by omega)
+
+theorem tail_correct {p : Plan} (c : p.Checked S.W) (f : Fits S p) (data : List Byte) (off : Nat)
+    (inside : Bool) : tail S p f data off inside =
+      emitLanes off (quoteScan p.quote inside ((p.lanesOf data).drop off)).1 := by
+  induction off, inside using tail.induct S p f data with
+  | case2 off inside h =>
+    rw [tail, dif_neg h, List.drop_eq_nil_of_le (by simp [Plan.lanesOf]; omega)]
+    rfl
+  | case1 off inside h rest valid found mask found' found'' inside' heq ih =>
+    rw [tail, dif_pos h]
+    simp only
+    have hv : valid = min (data.length - off) S.W := by simp [valid, rest]
+    have key : S.lanes found' = ((p.lanesOf data).drop off).take valid ++
+        List.replicate (S.W - valid) 0 := by
+      apply List.ext_getElem
+      · simp [lanes_length, Plan.lanesOf]; omega
+      · intro i h1 h2
+        have hi : i < S.W := by simpa [lanes_length] using h1
+        have hle := f.le
+        rw [lanes_getElem]
+        have hm : S.truth (S.eq mask (S.splat 0xFF)) i = decide (i < valid) := by
+          rw [L.eq _ _ i hi, L.splat _ i hi, L.load _ _ _ i hi]
+          by_cases hc : i < valid
+          · have : validMask.getD (64 - valid + i) 0 = 0xFF := by
+              simp only [validMask, List.getD]
+              rw [List.getElem?_append_left (by simp; omega)]
+              rw [List.getElem?_replicate, if_pos (by omega)]; rfl
+            rw [this]; simp [hc]
+          · have : validMask.getD (64 - valid + i) 0 = 0 := by
+              simp only [validMask, List.getD]
+              rw [List.getElem?_append_right (by simp; omega)]
+              rw [List.getElem?_replicate]; split <;> rfl
+            rw [this]; simp [hc]
+        rw [L.keep _ _ i hi, hm]
+        by_cases hc : i < valid
+        · rw [List.getElem_append_left (by simp [Plan.lanesOf]; omega)]
+          simp only [hc, decide_true, if_true, List.getElem_take, List.getElem_drop]
+          simp only [Plan.lanesOf, List.getElem_map, List.getElem_range]
+          rw [lane_chunk L c _ _ _ i hi]
+          refine Plan.eval_congr c fun r hr => ?_
+          simp only [padded, List.getD, Nat.zero_add]
+          by_cases hin : i + r < (rest.take (S.W + p.look)).length
+          · rw [List.getElem?_append_left hin, List.getElem?_take_of_lt (by omega)]
+            simp [rest, Nat.add_assoc]
+          · rw [List.getElem?_append_right (by omega), List.getElem?_replicate]
+            have : data.length ≤ off + i + r := by
+              simp [rest] at hin; omega
+            rw [List.getElem?_eq_none this]
+            split <;> rfl
+        · rw [List.getElem_append_right (by simp [Plan.lanesOf]; omega)]
+          simp [hc]
+    have hf := lanes_filter L p.quote found' inside
+    rw [key, quoteScan_append, quoteScan_zeroes _ c.quote, heq] at hf
+    have h1 := congrArg Prod.fst hf
+    have h2 := congrArg Prod.snd hf
+    simp only at h1 h2
+    have e : filter S p.quote (S.keep (S.eq mask (S.splat 0xFF)) found) inside =
+        (found'', inside') := heq
+    show (match filter S p.quote (S.keep (S.eq mask (S.splat 0xFF)) found) inside with
+      | (a, b) => S.emit a off ++ tail S p f data (off + valid) b) = _
+    rw [e]
+    simp only
+    rw [ih, L.emit, h1, h2, emitLanes_append, emitLanes_zeroes, List.append_nil]
+    conv => rhs; rw [← List.take_append_drop valid ((p.lanesOf data).drop off)]
+    rw [quoteScan_append, emitLanes_append, quoteScan_length, List.drop_drop]
+    congr 2
+    simp [Plan.lanesOf]; omega
+
+theorem scan_correct {p : Plan} (c : p.Checked S.W) (f : Fits S p) (data : List Byte) (off : Nat)
+    (inside : Bool) : scan S p f data off inside =
+      emitLanes off (quoteScan p.quote inside ((p.lanesOf data).drop off)).1 := by
+  induction off, inside using scan.induct S p f data with
+  | case2 off inside h => rw [scan, dif_neg h]; exact tail_correct L c f data off inside
+  | case1 off inside h found inside' heq ih =>
+    rw [scan, dif_pos h, heq]
+    simp only
+    have key : S.lanes (chunk S p data off h) = ((p.lanesOf data).drop off).take S.W := by
+      apply List.ext_getElem
+      · simp [lanes_length, Plan.lanesOf]; omega
+      · intro i h1 h2
+        have hi : i < S.W := by simpa [lanes_length] using h1
+        rw [lanes_getElem, lane_chunk L c _ _ _ i hi]
+        simp [Plan.lanesOf]
+    have hf := lanes_filter L p.quote (chunk S p data off h) inside
+    rw [heq, key] at hf
+    have h1 := congrArg Prod.fst hf
+    have h2 := congrArg Prod.snd hf
+    simp only at h1 h2
+    rw [ih, L.emit, h1, h2]
+    conv => rhs; rw [← List.take_append_drop S.W ((p.lanesOf data).drop off)]
+    rw [quoteScan_append, emitLanes_append, quoteScan_length, List.drop_drop]
+    congr 2
+    simp [Plan.lanesOf]; omega
+
+/-- A scan equals one unbroken pass over all lanes, whatever the vector width. -/
+@[req "VPA-005"]
+theorem find_eq_sequential {p : Plan} (c : p.Checked S.W) (f : Fits S p) (data : List Byte) :
+    find S p f data = emitLanes 0 (quoteScan p.quote false (p.lanesOf data)).1 := by
+  simpa [find] using scan_correct L c f data 0 false
+
+end
+
+theorem emitBits_correct (per : Nat) (S : Isa) (hp : S.W * per ≤ 64) (h0 : 0 < per) (v : S.V)
+    (base : Nat) (bits : BitVec 64)
+    (h : ∀ j < 64, bits.getLsbD j =
+      (decide (j < S.W * per) && (decide (j % per = 0) && S.lane v (j / per) != 0))) :
+    emitBits per (S.lane v) base bits = emitLanes base (S.lanes v) :=
+  emitBits_lanes per S.W hp h0 (S.lane v) base bits h
+
+end Findchars.Rust

@@ -1,4 +1,4 @@
-import Findchars.Bits
+import Findchars.Rust.Loop
 
 /-!
 # Plain Rust
@@ -6,7 +6,7 @@ import Findchars.Bits
 Models `rust/findchars/src/kernel/portable.rs`.
 -/
 
-namespace Findchars.Portable
+namespace Findchars.Rust.Portable
 
 abbrev A := Reg 16
 
@@ -118,4 +118,4 @@ theorem lawful : isa.Lawful where
     simp only [hj, Nat.mod_one, Nat.div_one, Nat.mul_one, decide_true, Bool.true_and]
     rfl
 
-end Findchars.Portable
+end Findchars.Rust.Portable

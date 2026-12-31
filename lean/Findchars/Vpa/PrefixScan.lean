@@ -1,9 +1,9 @@
-import Findchars.Jvm
+import Findchars.Java.Loop
 
 /-!
 # `PrefixScan`
 
-Running totals within a vector, for custom filters. `op` is XOR or addition
+Models `PrefixScan.java`: running totals within a vector, for custom filters. `op` is XOR or addition
 modulo 256.
 -/
 
@@ -81,7 +81,7 @@ theorem lane_step (t : Nat → Byte) (n : Nat) (v : Reg w)
   · simp only [hn, if_true]; rw [h _ (by omega)]
   · simp [hn]
 
-theorem scan_total (hw : Jvm.Width w) (v : Reg w) :
+theorem scan_total (hw : Java.Width w) (v : Reg w) :
     ∀ i < w, (scan op v).lane i = total op v.lane i := by
   have s0 : ∀ i < w, v.lane i = window op v.lane 1 i := by
     intro i _; simp [window, unit' op unit]
@@ -115,13 +115,13 @@ instance : Std.Commutative (fun a b : Byte => a + b) := ⟨BitVec.add_comm⟩
 
 /-- `PrefixScan.xor`: lane `i` becomes the XOR of lanes `0` to `i`. -/
 @[req "VPA-003"]
-theorem xor_total (hw : Jvm.Width w) (v : Reg w) :
+theorem xor_total (hw : Java.Width w) (v : Reg w) :
     ∀ i < w, (scan (· ^^^ ·) v).lane i = total (· ^^^ ·) v.lane i :=
   scan_total _ (fun _ => BitVec.xor_zero) hw v
 
 /-- `PrefixScan.sum`: lane `i` becomes the sum of lanes `0` to `i`, modulo 256. -/
 @[req "VPA-004"]
-theorem sum_total (hw : Jvm.Width w) (v : Reg w) :
+theorem sum_total (hw : Java.Width w) (v : Reg w) :
     ∀ i < w, (scan (· + ·) v).lane i = total (· + ·) v.lane i :=
   scan_total _ (fun _ => BitVec.add_zero _) hw v
 

@@ -1,8 +1,9 @@
-import Findchars.Jvm
-import Findchars.Neon
-import Findchars.Avx2
-import Findchars.Avx512
-import Findchars.Portable
+import Findchars.Vpa.Quotes
+import Findchars.Java.Loop
+import Findchars.Rust.Neon
+import Findchars.Rust.Avx2
+import Findchars.Rust.Avx512
+import Findchars.Rust.Portable
 
 /-!
 # Every engine is correct
@@ -12,6 +13,29 @@ builder accepts, whatever z3 answers, and for every input of any length.
 -/
 
 namespace Findchars
+open Rust
+
+section
+variable {w : Nat} {targets : List Target} (v : Valid targets) (e : Engine w targets)
+include v
+
+theorem Engine.fits {S : Isa} (L : S.Lawful) : Fits S e.plan where
+  pos := L.pos
+  le := L.le
+  rounds := by rw [e.rounds]; exact (needs_inv v).rounds_le
+
+end
+
+/-- With or without the quote filter: a scan filters the reference result in one
+sequential pass. -/
+theorem find_eq_filtered {S : Isa} (L : S.Lawful) {targets : List Target} (v : Valid targets)
+    (e : Engine S.W targets) (data : List Byte) :
+    find S e.plan (e.fits v L) data = emitLanes 0 (quoteScan e.plan.quote false
+      ((List.range data.length).map (storedAt targets data))).1 := by
+  rw [find_eq_sequential L (e.checked v)]
+  have : e.plan.lanesOf data = (List.range data.length).map (storedAt targets data) :=
+    List.map_congr_left fun i hi => eval_eq v e data i (List.mem_range.mp hi)
+  rw [this]
 
 /-- `EngineBuilder::build` for vectors of `w` bytes. `quote` is the index of the
 quote target, if its filter is on. Custom filters are outside the model. -/
@@ -108,15 +132,27 @@ theorem avx512_correct : Correct Avx512.isa := correct_of_lawful Avx512.lawful (
 
 theorem portable_correct : Correct Portable.isa := correct_of_lawful Portable.lawful (by decide)
 
-/-- The JVM, for vectors of 16, 32 and 64 bytes. -/
-theorem jvm_correct {w : Nat} (hw : Jvm.Width w)
+/-- Java, for vectors of 16, 32 and 64 bytes. -/
+theorem java_correct {w : Nat} (hw : Java.Width w)
     (ask : List ByteClass → Except String (Option Answer)) (targets : List Target)
     (quote : Option Nat) (p : Plan) (h : build w ask targets quote = .ok p) :
     ∃ r : p.rounds.length ≤ 4, ∀ data,
-      (Jvm.find p hw r data).map decode = expected targets quote data := by
+      (Java.find p hw r data).map decode = expected targets quote data := by
   have bd := hw.bounds
   obtain ⟨v, hq, hp, e, rfl⟩ := build_engine (by omega) (by omega) h
-  exact ⟨(Jvm.Engine.ready v e).rounds, fun data => by
-    rw [Jvm.find_eq_filtered hw v e data, hp]; exact filtered_eq_expected v hq data⟩
+  exact ⟨(Java.Engine.ready v e).rounds, fun data => by
+    rw [Java.find_eq_filtered hw v e data, hp]; exact filtered_eq_expected v hq data⟩
+
+/-- Every engine that builds returns exactly what the reference search returns:
+on NEON, AVX2, AVX-512, the portable backend and the JVM at 128, 256 and 512
+bits; for every configuration, whatever z3 answers; for every input of any
+length, valid UTF-8 or not; with and without the quote filter. -/
+@[req "ENGINE-005"]
+theorem every_backend_correct :
+    Correct Neon.isa ∧ Correct Avx2.isa ∧ Correct Avx512.isa ∧ Correct Portable.isa ∧
+    ∀ w (hw : Java.Width w) ask targets quote p, build w ask targets quote = .ok p →
+      ∃ r : p.rounds.length ≤ 4, ∀ data,
+        (Java.find p hw r data).map decode = expected targets quote data :=
+  ⟨neon_correct, avx2_correct, avx512_correct, portable_correct, fun _ => java_correct⟩
 
 end Findchars

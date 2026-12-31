@@ -1,50 +1,13 @@
-import Findchars.Csv
-import Findchars.Prefix
+import Findchars.Req
 
 /-!
-# The remaining requirements
+# Requirements that are tested, not proved
 
-Most requirements stand next to what they are about. This file holds the main
-theorem, those that only tests can check, and the identifiers no longer in use.
+All others stand next to what they are about. The identifiers no longer in use
+are at the end.
 -/
 
 namespace Findchars
-
-/-! ## Proved -/
-
-/-- Every engine that builds returns exactly what the reference search returns:
-on NEON, AVX2, AVX-512, the portable backend and the JVM at 128, 256 and 512
-bits; for every configuration, whatever z3 answers; for every input of any
-length, valid UTF-8 or not; with and without the quote filter. -/
-@[req "ENGINE-005"]
-theorem every_backend_correct :
-    Correct Neon.isa ∧ Correct Avx2.isa ∧ Correct Avx512.isa ∧ Correct Portable.isa ∧
-    ∀ w (hw : Jvm.Width w) ask targets quote p, build w ask targets quote = .ok p →
-      ∃ r : p.rounds.length ≤ 4, ∀ data,
-        (Jvm.find p hw r data).map decode = expected targets quote data :=
-  ⟨neon_correct, avx2_correct, avx512_correct, portable_correct, fun _ => jvm_correct⟩
-
-/-- A result holds `(i, j)` exactly if target `j` matches at offset `i`: nothing
-is missed, and nothing else is reported. -/
-@[req "ENGINE-006"]
-theorem mem_spec {targets : List Target} (v : Valid targets) (data : List Byte) (i j : Nat) :
-    (i, j) ∈ spec targets data ↔
-      i < data.length ∧ ∃ h : j < targets.length, targets[j].matchesAt data i = true := by
-  simp only [spec, List.mem_filterMap, List.mem_range, Option.map_eq_some_iff]
-  constructor
-  · rintro ⟨i', hi, j', hj, e⟩
-    obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
-    obtain ⟨h, m, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hj
-    exact ⟨hi, h, m⟩
-  · rintro ⟨hi, h, m⟩
-    refine ⟨i, hi, j, ?_, rfl⟩
-    cases e : targets.findIdx? (·.matchesAt data i) with
-    | none =>
-      have := List.findIdx?_eq_none_iff.mp e _ (List.getElem_mem h)
-      rw [m] at this; cases this
-    | some k =>
-      obtain ⟨hk, mk, _⟩ := List.findIdx?_eq_some_iff_getElem.mp e
-      rw [match_unique v data i k j hk h mk m]
 
 /-! ## Tested: engine -/
 

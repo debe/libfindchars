@@ -22,16 +22,16 @@ MODELS = {
     "Solve": [RUST + "solve/mod.rs", RUST + "solve/direct.rs",
               JAVA + "Solver.java", JAVA + "DirectSolver.java"],
     "Tables": [JAVA + "GroupTable.java"],
-    "Kernel": [RUST + "kernel/mod.rs", RUST + "matches.rs"],
-    "Neon": [RUST + "kernel/neon.rs"],
-    "Avx2": [RUST + "kernel/avx2.rs"],
-    "Avx512": [RUST + "kernel/avx512.rs"],
-    "Portable": [RUST + "kernel/portable.rs"],
+    "Rust.Loop": [RUST + "kernel/mod.rs", RUST + "matches.rs"],
+    "Rust.Neon": [RUST + "kernel/neon.rs"],
+    "Rust.Avx2": [RUST + "kernel/avx2.rs"],
+    "Rust.Avx512": [RUST + "kernel/avx512.rs"],
+    "Rust.Portable": [RUST + "kernel/portable.rs"],
     "Csv": ["rust/findchars-csv/src/lib.rs"]
            + [JAVA.replace("libfindchars/src", "libfindchars-csv/src") + "csv/" + f
               for f in ("CsvParser.java", "Csv.java")],
-    "Prefix": [JAVA + "PrefixScan.java"],
-    "Jvm": [JAVA + "ScanLoop.java", JAVA + "ScanPlan.java", JAVA + "Matches.java"],
+    "Vpa.PrefixScan": [JAVA + "PrefixScan.java"],
+    "Java.Loop": [JAVA + "ScanLoop.java", JAVA + "ScanPlan.java", JAVA + "Matches.java"],
 }
 
 
@@ -51,7 +51,7 @@ def main() -> int:
     changed = [line for line in current.splitlines() if line not in old]
     for line in changed:
         _, module, file = line.split("  ")
-        print(f"{file} changed: review lean/Findchars/{module}.lean, then run scripts/lean-sources.py --update")
+        print(f"{file} changed: review lean/Findchars/{module.replace('.', '/')}.lean, then run scripts/lean-sources.py --update")
     return 1 if changed or len(old) != len(current.splitlines()) else 0
 
 

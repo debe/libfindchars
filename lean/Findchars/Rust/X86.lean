@@ -1,4 +1,4 @@
-import Findchars.Bits
+import Findchars.Rust.Loop
 
 /-!
 # Instructions that AVX2 and AVX-512 share
@@ -6,7 +6,7 @@ import Findchars.Bits
 For registers of `n` bytes, as the Intel manual defines them.
 -/
 
-namespace Findchars.X86
+namespace Findchars.Rust.X86
 
 variable {n : Nat}
 
@@ -93,4 +93,4 @@ theorem rawReg_lane (g : Group) (h : n ≤ 64) (h16 : n % 16 = 0) (v : Reg n) (i
   have m : ∀ x, x < 16 → (0 + (i / 16 * 16 + x)) % 16 = x % 16 := by intro x hx; omega
   simp only [m _ lo, m _ hh]
 
-end Findchars.X86
+end Findchars.Rust.X86

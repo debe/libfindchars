@@ -1,4 +1,4 @@
-import Findchars.X86
+import Findchars.Rust.X86
 
 /-!
 # AVX-512
@@ -7,7 +7,7 @@ Models `rust/findchars/src/kernel/avx512.rs`. Truth values are the 64 bits of a
 mask register.
 -/
 
-namespace Findchars.Avx512
+namespace Findchars.Rust.Avx512
 
 open X86
 
@@ -169,4 +169,4 @@ theorem lawful : isa.Lawful where
   prefixXor m i hi := prefixXor_bit m i hi
   emit := emit_correct
 
-end Findchars.Avx512
+end Findchars.Rust.Avx512

@@ -1,4 +1,4 @@
-import Findchars.Bits
+import Findchars.Rust.Loop
 
 /-!
 # NEON
@@ -8,7 +8,7 @@ instruction as the Arm manual does; the second composes them as the Rust code
 does; the third proves the laws of the scan loop.
 -/
 
-namespace Findchars.Neon
+namespace Findchars.Rust.Neon
 
 abbrev Q := Reg 16
 
@@ -207,4 +207,4 @@ theorem lawful : isa.Lawful where
     rw [bits_spec v j hj, decide_eq_true (show j < isa.W * 4 from hj), Bool.true_and]
     rfl
 
-end Findchars.Neon
+end Findchars.Rust.Neon

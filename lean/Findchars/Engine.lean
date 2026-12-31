@@ -312,11 +312,6 @@ theorem Engine.checked : e.plan.Checked w := by
     rw [e.rounds]; simp at hl; omega
   · exact e.quote
 
-theorem Engine.fits {S : Isa} (L : S.Lawful) : Fits S e.plan where
-  pos := L.pos
-  le := L.le
-  rounds := by rw [e.rounds]; exact (needs_inv v).rounds_le
-
 end
 
 /-- `TargetId::from_lane`: the target a lane holds. -/
@@ -325,17 +320,6 @@ def decode (m : Nat × Byte) : Nat × Nat := (m.1, m.2.toNat - 1)
 theorem decode_stored {j : Nat} (h : j < 255) (i : Nat) : decode (i, stored j) = (i, j) := by
   simp only [decode, stored, BitVec.toNat_ofNat]
   congr 1; omega
-
-/-- With or without the quote filter: a scan filters the reference result in one
-sequential pass. -/
-theorem find_eq_filtered {S : Isa} (L : S.Lawful) {targets : List Target} (v : Valid targets)
-    (e : Engine S.W targets) (data : List Byte) :
-    find S e.plan (e.fits v L) data = emitLanes 0 (quoteScan e.plan.quote false
-      ((List.range data.length).map (storedAt targets data))).1 := by
-  rw [find_eq_sequential L (e.checked v)]
-  have : e.plan.lanesOf data = (List.range data.length).map (storedAt targets data) :=
-    List.map_congr_left fun i hi => eval_eq v e data i (List.mem_range.mp hi)
-  rw [this]
 
 /-- Without a filter, the lanes hold exactly the matches of the reference search. -/
 theorem lanes_decode {targets : List Target} (v : Valid targets) (data : List Byte) :

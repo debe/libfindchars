@@ -1,7 +1,7 @@
-import Findchars.Quotes
+import Findchars.Engine
 
 /-!
-# The JVM
+# The Java scan loop
 
 Models `ScanLoop.java` for vectors of 16, 32 and 64 bytes. The first section
 defines the Vector API operations as their Javadoc does; the second follows the
@@ -11,7 +11,7 @@ methods of `ScanLoop`; the third proves the loop.
 to truth values.
 -/
 
-namespace Findchars.Jvm
+namespace Findchars.Java
 
 variable {w : Nat}
 
@@ -774,4 +774,4 @@ theorem find_eq_filtered (hw : Width w) {targets : List Target} (v : Valid targe
     List.map_congr_left fun i hi => eval_eq v e data i (List.mem_range.mp hi)
   rw [this]
 
-end Findchars.Jvm
+end Findchars.Java
