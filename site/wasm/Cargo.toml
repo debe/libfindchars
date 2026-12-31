@@ -1,0 +1,21 @@
+[package]
+name = "findchars-site"
+version = "0.0.0"
+edition = "2024"
+publish = false
+description = "Runs findchars in the browser for the figures on the website"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+findchars = { path = "../../rust/findchars" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+strip = true
+
+# Not part of the published workspace.
+[workspace]

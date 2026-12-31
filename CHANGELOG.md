@@ -24,7 +24,9 @@ A new API for both languages. Nothing of 0.x is compatible.
 
 ### Added
 - Solved tables can be saved and used without z3, by both languages.
-- Every error has a stable code and states its remedy.
+- Every build error has a stable code and states its remedy.
+- `lean/` specifies the library and proves that every backend finds exactly what a
+  naive search finds.
 
 ### Fixed
 - Java reported matches past the end of the input if NUL was a target.
