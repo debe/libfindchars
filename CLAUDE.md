@@ -10,6 +10,7 @@ follow the same structure. See `README.md` for how it works.
 
 - Java: `java/CLAUDE.md`
 - Rust: `rust/CLAUDE.md`
+- Website: `site/README.md`
 
 ## Specification
 

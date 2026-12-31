@@ -27,6 +27,7 @@ A new API for both languages. Nothing of 0.x is compatible.
 - Every build error has a stable code and states its remedy.
 - `lean/` specifies the library and proves that every backend finds exactly what a
   naive search finds.
+- A website with interactive figures, and the documentation as Markdown for coding models.
 
 ### Fixed
 - Java reported matches past the end of the input if NUL was a target.
