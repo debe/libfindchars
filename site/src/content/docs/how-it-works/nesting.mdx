@@ -1,0 +1,35 @@
+---
+title: Nesting
+description: How a prefix sum runs a pushdown automaton for brackets, and why XOR is a special case.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+Brackets nest, so a parser needs a stack: push at `(`, pop at `)`. An automaton whose input alone decides when to push and pop is called a *visibly pushdown automaton*, or VPA. Its stack height never depends on what is on the stack, so it can be computed for all lanes at once.
+
+<Figure name="nesting" title="A stack without a loop" text="Each lane adds up all pushes and pops before it, in four steps. The blocks show the stack, and the colour of a comma tells which level it separates." />
+
+JSON and TOML need both networks. The first one, [for quotes](../quotes/), blanks out the strings, so the bracket in `"[c"` does not count. The second one adds up what is left.
+
+## XOR is the special case
+
+| | Quotes | Brackets |
+|---|---|---|
+| A byte does | Switch between two states | +1 or −1 |
+| Lanes are combined with | XOR | Addition |
+| Carried to the next chunk | One bit | The depth |
+| Automaton | Two states, stack unused | Stack with one kind of symbol |
+
+XOR is addition modulo 2. Mark every quote with 1 and add them up: the lowest bit of the sum is the prefix XOR. Both work in `log2(lanes)` steps because the operation is associative.
+
+## Limits
+
+- **One height is not a whole stack.** The sum counts brackets but does not notice that `(]` do not belong together.
+- **Strings are more than quotes.** JSON and TOML also know `\"`, a quote that does not end the string. TOML has `'` strings, multi-line strings and comments as well. The library's quote filter knows none of these, and neither does this figure. A parser for either format needs a filter of its own.
+- In Java, a lane counts modulo 256.
+
+## In the library
+
+Quotes are built in: [`suppress_quoted`](../../guides/quotes-and-filters/). For brackets, write a filter. In Java, `PrefixScan.sum` and `PrefixScan.xor` are the networks above. In Rust, a filter gets the lanes as a slice and loops over them.
+
+[Proved](../../proofs/requirements/#vpa-004): `PrefixScan.sum` and `PrefixScan.xor` give every lane the total of all lanes up to it.

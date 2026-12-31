@@ -1,0 +1,29 @@
+---
+title: How it works
+description: From a byte to a match in seven steps.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+A CPU can look up a small table for 16 to 64 bytes at once. The instruction is called a *shuffle*, and its table has only 16 entries, while a byte has 256 values. The trick is to use two tables, one for each half of the byte:
+
+```text
+',' = 0x2C      low[0xC] & high[0x2]  =  1    comma
+'x' = 0x78      low[0x8] & high[0x7]  =  0    nothing
+```
+
+Both entries hold a set of targets that are still possible. The AND keeps those that both agree on.
+
+<Figure name="pipeline" title="One vector, seven steps" text="Every column is a byte. The threads are the bits of a table entry, coloured by the target they stand for." />
+
+There is no loop over bytes, and no decision that depends on a single byte.
+
+## The pieces
+
+1. [**Tables**](./tables/): how two small tables tell 256 bytes apart, and how they are found.
+2. [**Groups**](./groups/): what happens when the targets do not fit into one pair of tables.
+3. [**Characters**](./characters/): matching two to four bytes that belong together.
+4. [**Quotes**](./quotes/): knowing what lies inside quotes, without going byte by byte.
+5. [**Nesting**](./nesting/): the same idea with a sum, for brackets.
+
+Ranges need no tables. They are two comparisons.

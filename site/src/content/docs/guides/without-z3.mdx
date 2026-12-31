@@ -1,0 +1,75 @@
+---
+title: Without z3
+description: Which configurations need the z3 solver, and how to keep it off your servers.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+The lookup tables of a larger configuration are found by [z3](https://github.com/Z3Prover/z3), an external program. It runs **while an engine is built**, never while searching.
+
+## Do I need it?
+
+Not for small configurations. The limit depends on the CPU:
+
+| CPU | Without z3 |
+|---|---|
+| Arm (NEON) | 4 |
+| x86 with AVX2 | 5 |
+| x86 with AVX-512 | 6 |
+
+Each single byte counts as one. A set counts as the number of rectangles it forms in the [grid of all bytes](../../how-it-works/tables/): `{` and `[` are one, tab, newline, return and space are two. For characters that are not ASCII, each byte position has its own limit. Ranges do not count.
+
+**A configuration that builds on your laptop may need z3 on a smaller CPU.** Stay within four, or save the tables.
+
+## Install it
+
+| System | Command |
+|---|---|
+| macOS | `brew install z3` |
+| Debian, Ubuntu | `apt install z3` |
+| Any | `pip install z3-solver` |
+
+If it is not on the `PATH`, set `FINDCHARS_Z3` to its location.
+
+## Or save the tables
+
+Solve once on your machine, commit the result, and build from it everywhere else. One file serves every CPU and both languages.
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Engine, EngineBuilder, Tables};
+
+fn config() -> EngineBuilder {
+    Engine::builder().bytes("space", b" \t\r\n").bytes("punct", b":;{}[]")
+}
+
+// Once, where z3 is installed, for example in an ignored test:
+std::fs::write("src/tokens.tables", config().solve_tables()?.to_string())?;
+
+// In production, with include_str! in place of the file:
+let tables: Tables = std::fs::read_to_string("src/tokens.tables")?.parse()?;
+let engine = config().tables(tables).build()?;
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import java.nio.file.*;
+import org.knownhosts.libfindchars.*;
+
+var file = Path.of("src/main/resources/tokens.tables");
+
+// Once, where z3 is installed:
+var config = Engine.builder().bytes("space", " \t\r\n").bytes("punct", ":;{}[]");
+Files.writeString(file, config.solveTables().toString());
+
+// In production, from the same configuration:
+Engine engine = config.tables(Tables.parse(Files.readString(file))).build();
+```
+
+</TabItem>
+</Tabs>
+
+Saved tables are checked for all 256 bytes when an engine is built. If they do not belong to the configuration, you get [FC011](../../reference/errors/#fc011) and never a wrong match. Save them again after every change to the targets.

@@ -1,0 +1,16 @@
+---
+title: Quotes
+description: How a parallel prefix XOR finds what lies inside quotes.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+A byte is inside quotes if the number of quotes before it is odd. That sounds like counting from the start, one byte after the other. But XOR is associative, so the bytes can be combined in pairs, then fours, then eights.
+
+<Figure name="quotes" title="Prefix XOR" text="A yellow wire carries a 1. After four steps, each of the 16 lanes has combined all lanes before it. Click a character to turn it into a quote." />
+
+One bit carries over from chunk to chunk: whether the last one ended inside quotes.
+
+- 32 lanes need five steps and 64 need six.
+- With AVX-512, Rust replaces the steps by one carry-less multiplication, which has the same result. [Both are proved](../../proofs/requirements/#vpa-005) to equal a scan from the start.
+- A vector without quotes, outside of quotes, skips all of this in Rust.

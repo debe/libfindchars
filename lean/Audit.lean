@@ -11,7 +11,8 @@ Run it in `lean/`. Fails when
 - a `Tested` requirement names a test that does not exist;
 - code or tests cite a requirement that is not stated.
 
-Prints the requirements, each as proved, defined or tested.
+Prints the requirements, each as proved, defined or tested. With a file name, also
+writes them there as JSON, for the website.
 -/
 
 open Lean Findchars
@@ -45,7 +46,50 @@ def cited (text : String) : List String :=
         && number.length == 3 && number.all Char.isDigit
     | _ => false
 
-unsafe def audit : CoreM UInt32 := do
+/-- The constants that `name` mentions, in its type and its value or proof. -/
+def mentions (env : Environment) (name : Name) : Array Name :=
+  match env.find? name with
+  | some info => info.type.getUsedConstants ++ ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+  | none => #[]
+
+/-- The nearest members of `goals` that `name` rests on. -/
+partial def reach (env : Environment) (ours : NameSet) (goals : NameSet) (name : Name) :
+    StateM (NameSet × Array Name) Unit := do
+  for next in mentions env name do
+    unless (← get).1.contains next || !ours.contains next do
+      modify fun (seen, found) => (seen.insert next, found)
+      if goals.contains next then modify fun (seen, found) => (seen, found.push next)
+      else reach env ours goals next
+
+/-- The specification as data: the requirements, and the modules they are in. -/
+def spec (env : Environment) (ours : Array Name) (reqs : Array (String × Name × String × Tested)) :
+    CoreM Json := do
+  let module (name : Name) : Name := ((env.getModuleIdxFor? name).bind (env.header.moduleNames[·]?)).getD .anonymous
+  let short (m : Name) : String := (m.replacePrefix `Findchars .anonymous).toString
+  let ourSet : NameSet := ours.foldl (·.insert ·) {}
+  let goals : NameSet := reqs.foldl (fun s (_, n, _) => s.insert n) {}
+  let mut items := #[]
+  for (id, name, kind, tested) in reqs do
+    let uses := ((reach env ourSet goals name).run ({}, #[])).2.2
+    let uses := reqs.filterMap fun (i, n, _) => if uses.contains n && n != name then some i else none
+    let lines ← findDeclarationRanges? name
+    items := items.push <| Json.mkObj [("id", id), ("name", (name.replacePrefix `Findchars .anonymous).toString),
+      ("kind", kind), ("module", short (module name)), ("text", ((← findDocString? env name).getD "").trimAscii.toString),
+      ("line", (lines.map (·.range.pos.line)).getD 0), ("endLine", (lines.map (·.range.endPos.line)).getD 0),
+      ("uses", toJson uses), ("rust", toJson tested.rust), ("java", toJson tested.java)]
+  let mut modules := #[]
+  for (m, i) in env.header.moduleNames.zipIdx do
+    if (`Findchars).isPrefixOf m && m != `Findchars then
+      let imports := env.header.moduleData[i]!.imports.filterMap fun i =>
+        if (`Findchars).isPrefixOf i.module then some (short i.module) else none
+      let doc := ((getModuleDoc? env m).getD #[])[0]?.map (·.doc)
+      let count := ours.countP fun n => module n == m
+      modules := modules.push <| Json.mkObj [("name", short m), ("imports", toJson imports),
+        ("doc", (doc.getD "").trimAscii.toString), ("declarations", count)]
+  return Json.mkObj [("requirements", Json.arr items), ("modules", Json.arr modules),
+    ("retired", toJson retired), ("declarations", ours.size)]
+
+unsafe def audit (out : Option String) : CoreM UInt32 := do
   let env ← getEnv
   let ours := env.constants.fold (init := #[]) fun names name _ =>
     match env.getModuleIdxFor? name with
@@ -59,20 +103,24 @@ unsafe def audit : CoreM UInt32 := do
   let java ← sources javaDirs "java"
   let reqs := (reqExt.getState env).qsort fun a b => a.1 < b.1
   let mut proved := 0
+  let mut stated := #[]
   for (id, name) in reqs do
     let some info := env.find? name | continue
-    let kind ← if info matches .thmInfo _ then
+    let mut tests : Tested := {}
+    let mut kind := "defined"
+    if info matches .thmInfo _ then
         proved := proved + 1
-        pure "proved"
+        kind := "proved"
       else if info.type.isConstOf ``Tested then
+        kind := "tested"
         let tested ← ofExcept (env.evalConst Tested {} name)
+        tests := tested
         for test in tested.rust do
           unless contains rust s!"fn {test}(" do problems := problems.push s!"{id}: no Rust test {test}"
         for test in tested.java do
           unless contains java s!"void {test}(" || contains java s!"class {test} " do
             problems := problems.push s!"{id}: no Java test {test}"
-        pure "tested"
-      else pure "defined"
+    stated := stated.push (id, name, kind, tests)
     IO.println s!"{id}  {kind}  {name}"
   let ids := reqs.toList.map (·.1)
   for id in ids do
@@ -80,13 +128,14 @@ unsafe def audit : CoreM UInt32 := do
       problems := problems.push s!"{id} is stated twice or retired"
   for id in cited rust ++ cited java do
     unless ids.contains id do problems := problems.push s!"code cites {id}, which is not stated"
+  if let some file := out then IO.FS.writeFile file (← spec env ours stated).pretty
   problems.forM fun p => IO.eprintln p
   IO.println s!"{ours.size} declarations, {reqs.size} requirements ({proved} proved)"
   return if problems.isEmpty then 0 else 1
 
-unsafe def main : IO UInt32 := do
+unsafe def main (args : List String) : IO UInt32 := do
   enableInitializersExecution
   initSearchPath (← findSysroot)
   let env ← importModules #[{ module := `Findchars }] {} (loadExts := true)
-  let (code, _) ← audit.toIO { fileName := "audit", fileMap := default } { env }
+  let (code, _) ← (audit args.head?).toIO { fileName := "audit", fileMap := default } { env }
   return code

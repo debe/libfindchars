@@ -1,0 +1,60 @@
+---
+title: CSV
+description: The CSV parser built on libfindchars.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+A second package reads CSV. It stores where fields are and copies a value only when you ask for it. It never needs z3.
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```bash
+cargo add findchars-csv --git https://github.com/debe/libfindchars
+```
+
+```rust
+use findchars_csv::CsvParser;
+
+let parser = CsvParser::builder().header(true).build()?;
+let csv = parser.parse(b"name,quote\nAda,\"Hello, world\"\n");
+
+let quote = csv.column("quote").ok_or("no such column")?;
+for row in csv.rows() {
+    println!("{}", row.get(quote).ok_or("short row")?);
+}
+```
+
+</TabItem>
+<TabItem label="Java">
+
+Artifact `libfindchars-csv`, installed as in [Get started](../../start/).
+
+```java
+import java.lang.foreign.Arena;
+import java.nio.file.Path;
+import org.knownhosts.libfindchars.csv.CsvParser;
+
+var parser = CsvParser.builder().header(true).build();
+try (var arena = Arena.ofConfined()) {
+    var csv = parser.parse(Path.of("people.csv"), arena); // memory-mapped
+    int quote = csv.column("quote").orElseThrow();
+    for (var row : csv) {
+        System.out.println(row.get(quote));
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Rules
+
+- It follows RFC 4180. Rows end with LF, CRLF or CR, and the last one may lack its end.
+- Delimiter and quote can be any two ASCII characters: `.delimiter(…)`, `.quote(…)`.
+- Rows may have different lengths. An empty line is a row with one empty field.
+- A quote anywhere starts or ends quoting. Put quotes only around whole fields, and double them inside. There is no backslash escape.
+- **Parsing never fails.** A quote that is never closed makes the rest of the input one field.
+- The whole input must be in memory or memory-mapped. There is no streaming.
+
+[Proved](../../proofs/requirements/#csv-001): reading what an RFC 4180 writer wrote returns the original rows.

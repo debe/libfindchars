@@ -11,6 +11,9 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 findchars = { path = "../../rust/findchars" }
 
+[dev-dependencies]
+findchars-csv = { path = "../../rust/findchars-csv" }
+
 [profile.release]
 opt-level = "s"
 lto = true

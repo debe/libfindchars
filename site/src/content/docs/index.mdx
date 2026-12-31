@@ -1,0 +1,28 @@
+---
+title: Find characters, up to 64 bytes at a time
+description: Finds bytes, ranges and UTF-8 characters in large inputs with SIMD instructions. For Java and Rust.
+template: splash
+tableOfContents: false
+---
+import Figure from "../../components/Figure.astro";
+import { CardGrid, LinkCard } from "@astrojs/starlight/components";
+
+**Find every comma, quote, newline, `é` or digit of a large input in one pass, and know which one it was.** For tokenizers and parsers, in Java and Rust, with AVX-512, AVX2 and NEON.
+
+<Figure name="pipeline" title="One vector, seven steps" text="Every column is a byte of your text. The CPU handles all of them at the same time. Change what to find, or press play." />
+
+<CardGrid>
+  <LinkCard title="Get started" href="./start/" description="Add the library and run a first search." />
+  <LinkCard title="How it works" href="./how-it-works/" description="Lookup tables you can take apart, bit by bit." />
+  <LinkCard title="What is proved" href="./proofs/" description="Every backend returns what a naive search returns. Checked by Lean." />
+  <LinkCard title="Write it with a coding model" href="./reference/coding-models/" description="Short, complete documentation for Claude, Codex and others." />
+</CardGrid>
+
+## When to use it
+
+| You need | Use |
+|---|---|
+| Every occurrence of many bytes, characters or ranges, told apart | **libfindchars** |
+| Rows and fields of a CSV file | [its CSV parser](./guides/csv/) |
+| The next occurrence of one to three bytes | `memchr`, `String.indexOf` |
+| Words or patterns | `aho-corasick`, a regular expression |

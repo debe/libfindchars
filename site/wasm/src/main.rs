@@ -16,8 +16,8 @@ const PRESETS: [(&str, &[&str], &str); 4] = [
 ];
 
 fn main() {
-    println!("// Written by `cargo run --release` in site/wasm. Do not edit.");
-    println!("const PRESETS = [");
+    println!("// Written by scripts/generate.sh. Do not edit.");
+    println!("export default [");
     for (name, targets, text) in PRESETS {
         let request: String = targets
             .iter()

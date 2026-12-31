@@ -1,0 +1,14 @@
+---
+title: Characters
+description: How characters of two to four UTF-8 bytes are matched.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+`é` is stored as the bytes C3 A9, `ñ` as C3 B1. Neither byte alone is enough. So the text is loaded again, shifted by one byte, then by two and three. In every lane, the first byte of a character now lines up with the bytes that follow it.
+
+<Figure name="utf8" title="Rounds" text="Each row looks one byte further. A lane keeps its colour as long as a character is still possible. Click a lane to see why it matched or not." />
+
+- Each round has its own tables, solved separately.
+- A character that crosses the end of a vector needs no special case. The shifted loads read up to three bytes ahead.
+- If a vector holds only ASCII, the later rounds are skipped.

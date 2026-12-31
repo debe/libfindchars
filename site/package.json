@@ -1,0 +1,20 @@
+{
+  "name": "findchars-site",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.23.4"
+  },
+  "scripts": {
+    "generate": "scripts/generate.sh",
+    "dev": "astro dev",
+    "build": "astro build",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.43.4",
+    "@fontsource/familjen-grotesk": "^6.0.2",
+    "@fontsource/jetbrains-mono": "^6.0.2",
+    "astro": "^7.5.5"
+  }
+}
