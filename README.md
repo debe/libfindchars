@@ -97,6 +97,12 @@ Tables that recognise many targets are a puzzle, which z3 solves. If one pair of
 not enough, several share the work. Every table is checked for all 256 bytes before use.
 [Take one apart](https://debe.github.io/libfindchars/how-it-works/tables/).
 
+## Coding agents
+
+Claude Code: `/plugin install findchars --marketplace debe/libfindchars`. Others:
+[`llms.txt`](https://debe.github.io/libfindchars/llms.txt) or the
+[skill](plugins/findchars/skills/findchars/SKILL.md).
+
 ## Contributing
 
 [Rust](rust/CLAUDE.md) · [Java](java/CLAUDE.md) · [Specification and proofs](lean/README.md) ·

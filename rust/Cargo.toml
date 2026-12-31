@@ -16,7 +16,7 @@ repository = "https://github.com/debe/libfindchars"
 homepage = "https://debe.github.io/libfindchars/"
 
 # Inter-crate dependencies carry both `path` (for local builds) and `version`
-# (required when publishing to crates.io). `release-rust.sh` bumps both.
+# (required when publishing to crates.io). `scripts/release.sh` bumps both.
 [workspace.dependencies]
 findchars = { path = "findchars", version = "1.0.0-rc.1" }
 findchars-csv = { path = "findchars-csv", version = "1.0.0-rc.1" }

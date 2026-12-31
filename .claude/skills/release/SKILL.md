@@ -1,35 +1,37 @@
 ---
 name: release
-description: Release libfindchars to Maven Central (Java) or crates.io (Rust) — version and tag formats, published artifacts, prerequisites, and the release scripts. Use when cutting a release or asking how versioning and tagging work in this repo.
+description: Release libfindchars to crates.io (Rust) and Maven Central (Java) under one version. Use when cutting a release or asking how versioning and tagging work in this repo.
 ---
 
 # Releasing libfindchars
 
-```bash
-# Release Java to Maven Central (builds, signs, uploads, tags, creates GitHub release)
-scripts/release-java.sh 0.6.0-jdk25
-scripts/release-java.sh --dry-run 0.6.0-jdk25
+Publishing cannot be undone. Ask before every step that publishes, tags or pushes.
 
-# Release Rust crates to crates.io (publishes in dependency order, tags, GitHub release)
-scripts/release-rust.sh 0.1.0
-scripts/release-rust.sh --dry-run 0.1.0
+```bash
+scripts/release.sh --dry-run 1.0.0-rc.1   # tests and packages both languages, changes nothing
+scripts/release.sh 1.0.0-rc.1             # publishes, tags v1.0.0-rc.1, creates the GitHub release
 ```
 
-Both `--dry-run` modes leave the working tree untouched (version bumps are restored on exit).
+| | |
+|---|---|
+| Version | Semver, the same for both languages. `X.Y.Z-rc.N` for candidates |
+| Crates | `findchars`, `findchars-csv` |
+| Maven, group `org.knownhosts` | `libfindchars`, `libfindchars-csv`, and their parent |
 
-**Version format**: `{semver}-jdk{N}` for Java (e.g. `0.6.0-jdk25` — the `-preview` suffix was dropped in 0.6.0 since no preview features are used; the `-jdk{N}` part stays until the Vector API graduates from incubator). The Rust crates version independently on crates.io with plain semver.
+Needed for a real release: `cargo login`, a server `central` in `~/.m2/settings.xml`
+(Central Portal token), a GPG key in the agent, `gh auth login`, z3 and JDK 25.
 
-**Tag format**: `v{version}` for Java (e.g. `v0.6.0-jdk25`); `rust-v{version}` for the Rust crates (e.g. `rust-v0.1.0`).
+## Before
 
-**Published artifacts**: Java — `libfindchars-api`, `libfindchars-compiler` (CSV, examples, and bench skip deployment). Rust — `findchars-solver`, `findchars`, `findchars-csv`, published in that dependency order (`findchars-bench` and `findchars-examples` are `publish = false`).
+1. CI is green on `main`, including macOS.
+2. On an x86 machine with AVX-512: `cargo test` and `./mvnw verify`.
+3. `CHANGELOG.md` has a section `[X.Y.Z]` with a date.
+4. For a final version: a candidate was used from empty Cargo and Maven projects.
 
-**Prerequisites (Java)**:
-- JDK 25 — on macOS: `export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-25.jdk/Contents/Home`
-- GPG signing key available to `gpg-agent`
-- `~/.m2/settings.xml` with `<server id="central">` credentials (Central Portal token)
-- `gh auth login` (GitHub CLI authenticated)
+## After
 
-**Prerequisites (Rust)**:
-- crates.io token: `cargo login` or `CARGO_REGISTRY_TOKEN`
-- C++ toolchain + CMake for the vendored Z3 build (first build ~5 min, cached)
-- `gh auth login` (GitHub CLI authenticated)
+Change how to install it, wherever that is written:
+`README.md`, `site/src/content/docs/start.mdx`, `guides/csv.mdx` and `src/pages/llms.txt.js`,
+`plugins/findchars/skills/findchars/SKILL.md`.
+
+If crates.io succeeded and Maven failed, fix it and run only the Maven command from the script.

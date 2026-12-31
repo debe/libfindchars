@@ -1,0 +1,15 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "libfindchars",
+  "description": "Plugins for libfindchars, the SIMD character finder for Java and Rust.",
+  "owner": { "name": "libfindchars", "url": "https://github.com/debe/libfindchars" },
+  "plugins": [
+    {
+      "name": "findchars",
+      "description": "How to use libfindchars 1.0 correctly in Java and Rust.",
+      "version": "1.0.0",
+      "source": "./plugins/findchars",
+      "category": "development"
+    }
+  ]
+}
