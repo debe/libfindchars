@@ -10,32 +10,38 @@ This document specifies the core detection engine: its interface, SIMD chunk pro
 
 **Priority:** MUST
 
-An engine accepts a contiguous byte buffer and a reusable storage object. It returns an immutable view of all matches found: pairs of (byte offset, literal identifier).
+An engine is built from a list of named **targets** and then scans byte buffers. A target is one of:
 
-The engine exposes a single detection method. A convenience overload accepting a byte array is permitted.
+- a **byte set**: one or more ASCII bytes (0x00-0x7F) that share one identity,
+- a **character**: one Unicode scalar value, matched as its UTF-8 bytes,
+- a **range**: all bytes `from..=to`, compared unsigned, anywhere in 0x00-0xFF.
+
+`find(data, matches)` writes every match into a reusable `matches` object. A match is a pair of byte offset and target identity.
+
+The result is defined by a naive search, the **reference semantics** every implementation is measured against: for each offset `i` in ascending order, report `(i, t)` when target `t` matches at `i`. A byte set or range matches when `data[i]` is in it. A character with UTF-8 bytes `c[0..n]` matches when `i + n <= len` and `data[i..i+n] == c`. [ENGINE-016] guarantees at most one such `t`.
 
 **Acceptance Criteria:**
-1. The engine method accepts a byte buffer (language-native contiguous memory) and a storage object
-2. The engine method returns an immutable match view
-3. The match view provides: `size()`, access to position at index, access to literal at index
+1. For every valid configuration and every input, `find` equals the reference semantics
+2. Matches expose their count, offsets and targets, by index and by iteration
 
-**Test derivation:** Construct an engine targeting known characters, call find on a buffer containing those characters, verify the match view is non-empty and positions/literals are accessible.
+**Test derivation:** Compare every backend with a naive search over random configurations and inputs of every length from 0 to several chunks.
 
 ---
 
-#### ENGINE-002: Literal Identity
+#### ENGINE-002: Target Identity
 
 **Priority:** MUST
 
-Each target character or codepoint configured in the engine maps to a unique literal byte value in the range `[1, maxLiterals]`. The literal byte zero is reserved to mean "no match." Literal values are determined at engine build time (not compile-time constants) and returned to the caller as a name-to-literal map.
+A target's identity is its position in the configuration: the first declared target is 0, the next is 1, and so on. Identities therefore do not depend on the CPU, the vector width or the solver. An engine translates in both directions between identity and name.
+
+Inside a result vector, target `t` is stored as the byte `t + 1`; zero means "no match".
 
 **Acceptance Criteria:**
-1. Every configured target produces a non-zero literal byte
-2. No two distinct targets share the same literal byte within a single engine
-3. The builder returns a mapping from target name to assigned literal byte
-4. Literal byte 0 never appears as a match
+1. The k-th declared target has identity k on every backend
+2. Name-to-identity and identity-to-name lookups are inverse to each other
+3. Two targets with the same name are rejected at build time
 
-**Test derivation:** Build an engine with N targets, verify the literal map has N entries with distinct non-zero values.
+**Test derivation:** Build the same configuration for every vector width and compare identities.
 
 ---
 
@@ -43,14 +49,15 @@ Each target character or codepoint configured in the engine maps to a unique lit
 
 **Priority:** MUST
 
-Input data is processed in fixed-size chunks matching the platform's vector byte width. The final partial chunk (fewer bytes than vector width) must be handled correctly without reading beyond the buffer boundary.
+Input is processed in chunks of the vector width. The final partial chunk, and any chunk whose look-ahead would leave the buffer, is processed from a zero-padded copy. Padding is never input: no match may be reported at or beyond the input length, even when a target contains the byte 0x00.
 
 **Acceptance Criteria:**
-1. Full chunks of `vectorByteSize` bytes are processed using vector operations
-2. A trailing partial chunk produces correct matches for all bytes within the valid range
-3. No out-of-bounds memory access occurs for any input length
+1. Every input length gives correct matches, including lengths next to a multiple of the vector width
+2. No read outside the buffer occurs for any length
+3. With 0x00 as a target, an input of length n reports no offset >= n
+4. Lanes beyond the input are cleared before a chunk filter runs
 
-**Test derivation:** Test with input lengths that are exact multiples of vector width, one byte short, one byte over, and empty.
+**Test derivation:** Scan every length from 0 to four vectors with a target set and a range that both contain 0x00.
 
 ---
 
@@ -60,15 +67,16 @@ Input data is processed in fixed-size chunks matching the platform's vector byte
 
 **Priority:** MUST
 
-Each input byte is split into low nibble (`byte & 0x0F`) and high nibble (`byte >> 4`). Two 16-entry lookup tables (LUTs) are shuffled by these nibbles. The bitwise AND of the two shuffle results yields the literal byte for target characters; for non-targets it yields a value that matches no literal, which a secondary clean LUT then maps to zero.
+Each input byte is split into a low nibble (`b & 0x0F`) and a high nibble (`b >> 4`), which index two 16-entry tables `LO` and `HI`. The AND of both lookups, `raw(b) = LO[b & 0x0F] & HI[b >> 4]`, selects an entry of a **clean table** holding the final value: a stored identity, or zero.
+
+One `(LO, HI, CLEAN)` triple is a **shuffle group**. A group's internal values are private to it, because its clean table translates them.
 
 **Acceptance Criteria:**
-1. For every target byte `b`: `LUT_lo[b & 0xF] AND LUT_hi[b >> 4] == literal(b)`
-2. For every non-target byte `b`: `(LUT_lo[b & 0xF] AND LUT_hi[b >> 4]) AND (vectorByteSize - 1)` equals no assigned literal — non-target results need not be zero (see [SOLVE-001])
-3. The clean LUT maps every non-literal value to zero, so the accumulator sees zero for non-targets
-4. Each LUT has exactly 16 entries
+1. For every byte `b` a group is responsible for, the clean lookup yields the intended value
+2. For all other bytes it yields zero
+3. Both are checked for all 256 byte values whenever an engine is built ([SOLVE-001])
 
-**Test derivation:** Verify LUT correctness by exhaustive check of all 256 byte values against the target set.
+**Test derivation:** Exhaustively evaluate every group of every built engine.
 
 ---
 
@@ -177,17 +185,17 @@ When the constraint solver cannot find a valid LUT pair for a given set of targe
 
 ## Limits and Platform
 
-#### ENGINE-012: Literal Namespace Limits
+#### ENGINE-012: Target Limits
 
 **Priority:** MUST
 
-The maximum number of distinct literals per engine is `vectorByteSize - 1` (since literal byte 0 is reserved). On 128-bit vectors: 15 max. On 256-bit: 31 max. On 512-bit: 63 max.
+An engine accepts 1 to 255 targets, because a stored identity is one non-zero byte. The limit is the same on every vector width.
 
 **Acceptance Criteria:**
-1. The builder rejects configurations exceeding the namespace limit
-2. Up to `vectorByteSize - 1` targets are accepted
+1. 255 targets are accepted on every width, given a solver
+2. 256 targets and an empty configuration are rejected at build time
 
-**Test derivation:** Attempt to build an engine at and beyond the limit, verify acceptance/rejection.
+**Test derivation:** Build at and beyond the limit.
 
 ---
 
@@ -206,17 +214,17 @@ The engine must support at least 128-bit (16-byte) and 256-bit (32-byte) vector 
 
 ---
 
-#### ENGINE-014: Engine Not Thread-Safe
+#### ENGINE-014: Engines Are Shareable
 
 **Priority:** MUST
 
-A single engine instance must not be called concurrently from multiple threads. The engine maintains mutable internal state (decode buffers, filter state) that is not synchronized. Separate engine instances may run in parallel.
+A built engine is immutable. Any number of threads may call `find` on one engine at the same time, each with its own `matches` object. All mutable working memory belongs to the call or to `matches`.
 
 **Acceptance Criteria:**
-1. Documented as not thread-safe
-2. Separate instances produce correct results when run concurrently
+1. Concurrent scans of different inputs through one engine give the same results as sequential scans
+2. This includes engines with a chunk filter
 
-**Test derivation:** Run two engine instances in parallel threads, verify independent correct results.
+**Test derivation:** Scan distinct inputs from several threads through one engine and compare with sequential results.
 
 ---
 
@@ -231,5 +239,48 @@ An empty byte buffer (length 0) produces zero matches. The engine does not crash
 2. No exception or panic
 
 **Test derivation:** Call `find()` with a zero-length buffer, verify size is 0.
+
+---
+
+#### ENGINE-016: Targets Do Not Overlap
+
+**Priority:** MUST
+
+No two targets may match at the same offset. The builder rejects such a configuration and names both targets and the shared byte or character. Without this rule an offset would need two identities, and combining results would report a wrong one.
+
+Two targets overlap when they share a byte (byte sets, ranges, and characters below U+0080), when they are the same character, or when a range contains the first byte of a multi-byte character.
+
+**Acceptance Criteria:**
+1. Each case above is rejected with an error naming both targets
+2. Characters that merely share some of their bytes are accepted and stay distinguishable, including those with the same length and last byte (U+00E9 and U+01A9)
+
+**Test derivation:** One test per overlap case, plus random configurations compared with a pairwise check.
+
+---
+
+#### ENGINE-017: Backend Selection
+
+**Priority:** MUST
+
+The fastest backend the CPU supports is selected when the engine is built. A caller may request a specific one. A backend the CPU cannot run is rejected at build time and never executed.
+
+**Acceptance Criteria:**
+1. Every instruction set extension a backend uses is checked
+2. Requesting an unsupported backend returns an error
+
+**Test derivation:** Request every backend and compare acceptance with the CPU's feature flags.
+
+---
+
+#### ENGINE-018: Offsets
+
+**Priority:** MUST
+
+Offsets are exact for every input the platform can address, including inputs larger than 4 GiB.
+
+**Acceptance Criteria:**
+1. A match beyond offset 2^32 is reported at its true offset
+
+**Test derivation:** Scan a zero-filled buffer slightly larger than 4 GiB with one target near its end.
 
 ---

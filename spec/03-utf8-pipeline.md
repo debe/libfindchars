@@ -10,33 +10,30 @@ This document specifies the UTF-8 detection pipeline: ASCII fast path, lead byte
 
 **Priority:** MUST
 
-When a chunk contains only ASCII bytes (all bytes < 0x80), the engine skips multi-byte classification and gating. This is the common case for English text and avoids unnecessary overhead.
+A chunk whose bytes are all below 0x80 cannot contain the first byte of a multi-byte character, so the multi-byte rounds are skipped for it.
 
 **Acceptance Criteria:**
-1. Pure-ASCII chunks are detected and take the fast path
-2. The fast path produces correct results identical to the full pipeline
-3. A single non-ASCII byte in a chunk forces the full pipeline
+1. Skipping gives the same result as the full pipeline
 
-**Test derivation:** Profile or instrument the engine to verify fast-path activation on ASCII-only input.
+**Test derivation:** Place multi-byte characters next to pure-ASCII chunks, including characters that begin in a chunk's last lanes.
 
 ---
 
 ## Classification
 
-#### UTF8-002: Lead Byte Classification
+#### UTF8-002: Rounds
 
 **Priority:** MUST
 
-Each byte in a chunk is classified into one of: ASCII (0x00–0x7F), continuation (0x80–0xBF), 2-byte lead (0xC0–0xDF), 3-byte lead (0xE0–0xEF), or 4-byte lead (0xF0–0xFF). Classification uses a 16-entry lookup table indexed by the high nibble.
+A character of n bytes is matched in n rounds. Round r looks up the input shifted by r bytes, using tables whose classes are the distinct bytes that configured characters have at position r. Each such byte gets a distinct non-zero **round value**. Round 0 also holds the byte sets, whose values are their stored identities.
 
-The 4-byte class spans the whole `0xF_` row, `0xF8`–`0xFF` included, because the high nibble is the only input. Classification is a partition of all 256 byte values, not a well-formedness judgement — see [UTF8-013].
+Rounds have separate tables, so their values are independent of each other. This replaces the separate lead-byte classification of earlier versions, which was redundant: equality with the round-0 value already identifies the first byte exactly.
 
 **Acceptance Criteria:**
-1. All 256 byte values are classified, and each maps to the class its high nibble selects
-2. The classification table has exactly 16 entries
-3. Classification is performed via vector shuffle (SIMD)
+1. Within a round, distinct bytes have distinct values
+2. In round 0, no character's round value equals the stored identity of a byte set
 
-**Test derivation:** Feed all 256 byte values through classification and compare against an independently written range-based classifier, so that a wrong table entry cannot pass by agreeing with itself.
+**Test derivation:** Inspect the rounds of random configurations.
 
 ---
 
@@ -46,15 +43,14 @@ The 4-byte class spans the whole `0xF_` row, `0xF8`–`0xFF` included, because t
 
 **Priority:** MUST
 
-After shuffle-based detection, results for multi-byte codepoints are gated: a match is only valid if it occurs at a lead byte position of the correct type. Matches at continuation byte positions are suppressed.
+A character matches at a lane exactly when all n round lookups equal its round values. The lane then receives the character's stored identity. Round-0 values at bytes of 0x80 and above are intermediate results and are removed.
 
 **Acceptance Criteria:**
-1. A 2-byte codepoint match is only retained at 2-byte lead positions
-2. A 3-byte codepoint match is only retained at 3-byte lead positions
-3. A 4-byte codepoint match is only retained at 4-byte lead positions
-4. False matches at continuation positions are zeroed
+1. A match requires the complete byte sequence
+2. A first byte without its continuation reports nothing
+3. A byte sequence cut off by the end of input reports nothing
 
-**Test derivation:** Construct input where target byte patterns appear at both valid lead positions and invalid continuation positions, verify only valid positions are reported.
+**Test derivation:** Every proper prefix and every single-byte corruption of configured characters.
 
 ---
 
@@ -149,18 +145,16 @@ A byte range `[from, to]` is matched via compare-and-mask, not through the nibbl
 
 ## Combining Results
 
-#### UTF8-010: Combined Round Results
+#### UTF8-010: Combined Results
 
 **Priority:** MUST
 
-When multiple detection rounds are used (multiple shuffle groups, ranges, multi-byte gates), their results are combined via bitwise OR into a single result vector per chunk. A position that matches in any round appears in the final output.
+Results of groups, characters and ranges are combined with bitwise OR. Because targets do not overlap ([ENGINE-016]), at most one of them is non-zero in any lane, so OR never mixes identities.
 
 **Acceptance Criteria:**
-1. Targets from different rounds are all present in the final output
-2. OR combination does not introduce false positives
-3. A position matched by multiple rounds appears exactly once with the correct literal
+1. Every reported identity belongs to the target that matches at that offset
 
-**Test derivation:** Build an engine with targets spanning two shuffle groups plus a range, verify all are detected.
+**Test derivation:** Random configurations mixing all three target kinds.
 
 ---
 

@@ -8,100 +8,88 @@ The solver's job is to find two 16-entry shuffle LUT vectors whose AND operation
 
 ## Nibble Matrix
 
-#### SOLVE-001: Nibble Matrix Problem
+#### SOLVE-001: The Table Check
 
 **Priority:** MUST
 
-Given a set of N target bytes, the solver must find two 16-entry byte vectors `LUT_lo` and `LUT_hi` such that for every target byte `b`, `LUT_lo[b & 0xF] AND LUT_hi[b >> 4]` produces that byte's unique non-zero literal, and for every non-target byte the same operation produces a value that collides with no literal.
+A group is given **classes**: disjoint, non-empty byte sets, each with the value its bytes must produce. A solution assigns each class an internal value `v` and provides `LO` and `HI`. With `raw(b) = LO[b & 0x0F] & HI[b >> 4]` and vector width `W`, a solution is **valid** when:
 
-Non-target results are **not** required to be zero. Detection is two-stage: the nibble matrix guarantees only non-collision, and a secondary clean LUT (`vpermb` / `selectFrom`, see [ENGINE-004]) maps every non-literal value to zero at runtime. Because that stage indexes by the low `log2(vectorByteSize)` bits, the solver's non-collision constraint is evaluated on the result masked with `vectorByteSize - 1`.
+1. internal values are distinct and in `[1, W - 1]`
+2. `raw(b) == v` for every byte `b` of the class with value `v`
+3. `raw(b) & (W - 1)` equals no internal value for any byte `b` outside every class
+
+Condition 3 is masked because `vpermb` and `selectFrom` use only the low `log2(W)` bits of an index. Values outside every class need not be zero: the clean table removes them.
+
+Every solution is checked against these conditions for all 256 bytes before it is used, whatever produced it. Solvers and saved tables are therefore untrusted.
 
 **Acceptance Criteria:**
-1. For each target byte: the AND result is a unique non-zero value in `[1, vectorByteSize)`
-2. For each non-target byte (all 256 - N others): the AND result, masked with `vectorByteSize - 1`, equals no assigned literal
-3. No two targets share the same AND result
-4. Each LUT has exactly 16 entries indexed by nibble value `[0, 15]`
-5. The check runs on every solved group at engine-construction time, not only in tests — a satisfiable answer to a wrongly encoded constraint system is still wrong
+1. A valid solution makes the group satisfy [ENGINE-004]
+2. A corrupted table is rejected
 
-**Test derivation:** Solve for a known target set, verify all 256 byte values produce correct results. Separately, corrupt a solved LUT and verify the check rejects it — a verifier that always accepts is indistinguishable from a working one.
+**Test derivation:** Corrupt each table entry in turn; the check must accept only results that still classify all 256 bytes correctly.
 
 ---
 
-#### SOLVE-002: Solution Existence
+#### SOLVE-002: Bounded, Distinguishable Failure
 
 **Priority:** MUST
 
-When no valid LUT pair exists for the given target set within a single group, the solver must report failure (not hang or return an incorrect solution). Failure triggers auto-split ([SOLVE-004]).
-
-Failure modes must remain distinguishable. An SMT solver exhausting its time budget has *not* proven the group unsolvable, and conflating the two would let a solvable configuration fail to build purely because the machine was loaded. Implementations report unsatisfiability, timeout, and verification failure as distinct outcomes, and fall back to the guaranteed construction of [SOLVE-003] before splitting.
+Solving always terminates. Each solver query has a time budget, enforced even when the solver does not respond. The outcomes *no solution exists*, *gave up in time*, *solver unavailable* and *solver answered nonsense* remain distinguishable.
 
 **Acceptance Criteria:**
-1. The solver terminates in bounded time for any input
-2. On failure, a clear signal is returned (not an invalid LUT pair)
-3. An invalid/incomplete LUT is never used for detection
+1. An unresponsive solver is stopped, and building ends with an error or a split
+2. Each outcome is reported as itself
 
-**Test derivation:** Submit a target set known to be unsolvable in one group (e.g., 16+ characters with conflicting nibble patterns), verify failure is reported.
+**Test derivation:** Replace the solver with stubs that hang, crash, print garbage or return a wrong table.
 
 ---
 
-#### SOLVE-003: Group Capacity
+#### SOLVE-003: Direct Construction
 
 **Priority:** MUST
 
-Capacity has a guaranteed floor and a measured frontier, and the two are different claims.
+Give each class its own single bit below `W` and OR that bit into the `LO` and `HI` entries of its bytes. When every class holds one byte, this is always valid. With several bytes per class, a byte outside the class can combine one member's low nibble with another's high nibble, so the result must pass [SOLVE-001].
 
-**The floor is universal.** Assigning each literal a pairwise bit-disjoint value and OR-ing those bits into the nibble slots its target bytes occupy makes every non-target nibble pair intersect to zero, so no cross-terms exist and no search is needed. This succeeds for *any* target set whose literals carry a single byte each. Its capacity is the count of unused single-bit values below `vectorByteSize` — 6 for AVX-512, 5 for AVX2, 4 for NEON — and it is what makes small configurations independent of the SMT solver entirely.
-
-**The frontier is empirical, and it depends on the vector width.** Above the floor, whether a set solves depends on the nibble-incidence structure of its bytes rather than on how many there are, because cross-terms need only avoid the *assigned* literals rather than equal zero. Measured over random single-byte printable-ASCII sets (25 trials per point, one group, no split):
-
-| `vectorByteSize` | 100% solved through | 50% near | 0% at |
-|------------------|--------------------|----------|-------|
-| 16 (NEON)        | 6                  | 8        | 10    |
-| 32 (AVX2)        | 13                 | 15       | 18    |
-| 64 (AVX-512)     | 20 (frontier beyond the swept range) | — | — |
-
-Note the consequence: **a single group does not reach 12 characters on a 16-byte vector.** The literal namespace there is only `[1, 15]`, and cross-term pressure exhausts it well before 12. Implementations targeting NEON must rely on auto-split ([SOLVE-004]) for sets that size, which is the designed behaviour — a set that fails a single solve is split, not treated as an error.
+It handles at most `log2(W)` classes: 4, 5 or 6 for 16-, 32- and 64-byte vectors. It is tried first and never needs a solver.
 
 **Acceptance Criteria:**
-1. Any set of at most `floor(log2(vectorByteSize))` single-byte literals solves without invoking the SMT solver. The budget is per engine rather than per group: the construction consumes one bit per literal from a namespace shared across all groups and rounds, so a split cannot replenish it
-2. A single solve with 12 arbitrary printable ASCII characters succeeds where `vectorByteSize >= 32`
-3. Any set within the platform's namespace limit ([SOLVE-007]) builds successfully once auto-split ([SOLVE-004]) is applied, on every width
-4. The resulting LUTs pass the correctness check ([SOLVE-001])
+1. Up to `log2(W)` single-byte classes always succeed
+2. A set the construction handles builds without a solver installed
 
-**Test derivation:** Sweep random single-byte literal sets at the floor width and verify every one solves and verifies without the SMT solver. Separately, sweep increasing set sizes per vector width and record the measured success rate; that measurement is the source for the table above and must be re-run when the constraint encoding changes. Note that success rates measured against an SMT solver with a fixed time budget are load-dependent, so they belong in a reported sweep rather than in an assertion.
+**Test derivation:** Random single-byte sets at the limit for each width, with no solver available.
 
 ---
 
 ## Auto-Split
 
-#### SOLVE-004: Auto-Split Recursion
+#### SOLVE-004: Solving Order
 
 **Priority:** MUST
 
-When a single solve fails, the target set is partitioned into two subsets. Each subset is solved independently as a separate shuffle group. The partition is recursive: if a half still fails, it is split again.
+For each group: direct construction ([SOLVE-003]), then the solver, then a split into two halves that are each solved by the same steps. A split happens only when the solver found no solution or gave up in time.
+
+When direct construction fails and no solver is available, the build fails. The error states that this configuration needs z3 and how to provide it or avoid it.
 
 **Acceptance Criteria:**
-1. A target set exceeding single-group capacity is automatically partitioned
-2. Each partition produces a valid LUT pair
-3. The combined results cover all original targets
-4. Recursion terminates (each split reduces the problem)
+1. Configurations beyond the capacity of one group build when a solver is available
+2. The groups together cover every class exactly once
+3. Without a solver, a configuration that needs one fails with that error rather than silently using more groups
 
-**Test derivation:** Build an engine with 15-20 ASCII targets, verify successful construction and that all targets are detected.
+**Test derivation:** Build sets of 1 to 60 targets for each width with a solver; repeat without one.
 
 ---
 
-#### SOLVE-005: Split Capacity
+#### SOLVE-005: Split Termination
 
 **Priority:** MUST
 
-Auto-split must handle at least 20-24 ASCII literals across two groups. The effective capacity is approximately double the single-group capacity.
+Splitting halves the number of classes, so it ends at groups with a single class. A single class that direct construction and the solver both failed to handle is divided once more, into its bytes per high nibble. Direct construction always handles such a part: with only one high nibble involved, no unwanted combination exists.
 
 **Acceptance Criteria:**
-1. An engine with 20 ASCII targets builds successfully
-2. An engine with 24 ASCII targets builds successfully (if platform vector size permits)
-3. All targets are detected correctly
+1. Any class, up to all 128 ASCII bytes, is covered by at most 8 groups
+2. Every valid configuration of up to 255 targets builds when a solver is available, even if every query times out
 
-**Test derivation:** Build and test engines with 20 and 24 ASCII targets.
+**Test derivation:** Use a solver stub that always answers `unknown` and build large configurations.
 
 ---
 
@@ -121,33 +109,33 @@ Given the same input targets in the same order, the solver may produce the same 
 
 ---
 
-#### SOLVE-007: Literal Assignment
+#### SOLVE-007: SMT-LIB Exchange
 
 **Priority:** MUST
 
-The solver assigns literal IDs from the shared namespace `[1, vectorByteSize - 1]`. Literal IDs are assigned per-engine, not globally. Multi-byte codepoints may reuse literal IDs across detection rounds (the same codepoint uses the same literal in all rounds where its bytes appear).
+The solver is an external `z3` process that receives an SMT-LIB 2 script on standard input. All implementations produce byte-identical scripts for the same group. `FINDCHARS_Z3` names the executable; otherwise `z3` on `PATH` is used. `FINDCHARS_SMT_DUMP` names a directory that receives every script and reply.
+
+The script states exactly the conditions of [SOLVE-001].
 
 **Acceptance Criteria:**
-1. All assigned literals are in `[1, vectorByteSize - 1]`
-2. No two distinct target names within one engine share a literal
-3. Multi-byte codepoints use consistent literals across rounds
+1. Scripts are identical across implementations
+2. No solver library is linked or bundled
 
-**Test derivation:** Build an engine with mixed ASCII and multi-byte targets, verify literal assignments.
+**Test derivation:** Compare scripts with files stored in the repository.
 
 ---
 
-#### SOLVE-008: Range Operation Bypass
+#### SOLVE-008: Saved Tables
 
-**Priority:** MUST
+**Priority:** SHOULD
 
-Contiguous byte ranges (e.g., `0x30–0x39` for ASCII digits) bypass the nibble matrix solver entirely. Each range consumes 1 literal ID and is evaluated via compare-and-mask operations at detection time.
+Solutions can be exported for all vector widths as text and supplied when building later, so that a machine without a solver can build any configuration. Supplied tables are checked like any other solution; tables that do not fit the configuration are rejected as stale. The format is shared by all implementations.
 
 **Acceptance Criteria:**
-1. A range operation does not consume nibble matrix capacity
-2. A range consumes exactly 1 literal ID
-3. Range detection is correct for all bytes in `[from, to]` inclusive
-4. Bytes outside the range produce zero
+1. An engine built from saved tables behaves identically and starts no solver
+2. Tables from one implementation load in the others
+3. Stale or corrupted tables are rejected with an error that says how to regenerate them
 
-**Test derivation:** Build an engine with a range plus near-capacity shuffle targets, verify both work correctly.
+**Test derivation:** Export in one language and load in the other; change one digit; change the configuration.
 
 ---

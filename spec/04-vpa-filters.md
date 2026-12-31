@@ -12,20 +12,16 @@ Chunk filters transform the detection result vector between SIMD detection and p
 
 **Priority:** MUST
 
-A chunk filter provides a processing function that accepts the current detection result vector and returns a (potentially modified) result vector. The filter runs once per chunk, after SIMD detection and before position decode.
+A chunk filter receives the result lanes of one chunk, after detection and before positions are extracted, and may clear lanes. A lane holds a stored identity ([ENGINE-002]) or zero. The filter is an ordinary interface implementation; no naming convention or static method is required.
 
-Implementations must provide:
-1. An instance `apply(...)` method — the runtime dispatch target used in JIT and AOT compilation modes via interface dispatch.
-2. A static `applyStatic(...)` method with identical parameters, annotated for inlining — the bytecode inlining target used in BYTECODE_INLINE mode. In this mode, the engine rewrites `invokeinterface apply` → `invokestatic applyStatic`, then the bytecode inliner transplants the static body.
-3. A `public static final INSTANCE` singleton field — used by the builder to resolve the filter instance for JIT and AOT modes.
+A filter object is shared by all scans of an engine, so it must not hold mutable state of its own. State belongs to the scan ([VPA-002]).
 
 **Acceptance Criteria:**
-1. The filter function receives: the accumulator (detection result vector), a zero vector, the vector species, mutable state, a mutable scratchpad, and immutable literal vectors
-2. The filter returns a (possibly modified) byte vector
-3. The filter is invoked exactly once per chunk during detection
-4. Both `apply` and `applyStatic` produce identical results for identical inputs
+1. The filter runs once per chunk, in input order
+2. It sees only lanes that belong to the input; padding is cleared before it runs
+3. Results are identical in all compilation modes
 
-**Test derivation:** Implement a pass-through filter, verify detection results are unchanged across all compilation modes.
+**Test derivation:** A pass-through filter, and a filter that counts matches across chunks.
 
 ---
 
@@ -88,15 +84,12 @@ The algorithm uses the Hillis-Steele pattern in O(log2(vectorByteSize)) steps.
 
 **Priority:** MUST
 
-Prefix operations accept carry-in from the previous chunk's result and produce carry-out for the next chunk. For prefix XOR: carry is 1 bit (last lane's cumulative XOR). For prefix sum: carry is the cumulative sum value.
+A scan over a whole input equals chunk-wise scans connected by a carry. For prefix XOR the carry is the last output lane, and a set carry inverts the next chunk's output. For prefix sum the carry is the last output lane, added to every lane of the next chunk.
 
 **Acceptance Criteria:**
-1. A prefix XOR with carry-in = 1 inverts the entire output
-2. A prefix sum with carry-in = N adds N to all output lanes
-3. Carry-out from chunk K becomes carry-in for chunk K+1
-4. Carry is stored in the filter state array
+1. For any input and any division into chunks, chunk-wise scanning with carry equals one unbroken scan
 
-**Test derivation:** Process two chunks where the first chunk's carry affects the second chunk's result, verify correctness.
+**Test derivation:** Compare both on random inputs for every chunk width. This law is also proved in `lean/`, since tests can only sample it.
 
 ---
 
@@ -147,22 +140,17 @@ Multiple filters may be chained sequentially, each transforming the result of th
 
 ## Working Memory
 
-#### VPA-009: Working Memory Contract
+#### VPA-009: Working Memory
 
 **Priority:** MUST
 
-The engine provides all working memory to the filter. The filter must not allocate heap memory. Working memory consists of:
-- **State array**: mutable `long[8]` (or equivalent), for inter-chunk carry and counters
-- **Scratchpad**: mutable byte array of `vectorByteSize` bytes, for temporary vector materialization
-- **Literal vectors**: immutable, pre-broadcast from builder-configured literal bindings
+Each scan provides a filter with eight 64-bit state words, zeroed when the scan starts. Filters do not allocate.
 
 **Acceptance Criteria:**
-1. The filter receives all three memory regions as parameters
-2. The filter does not allocate heap memory during processing
-3. State and scratchpad are engine-owned and reset per `find()` call
-4. Literal vectors are immutable and reflect the builder's literal bindings
+1. State persists between chunks of a scan and never between scans
+2. Concurrent scans do not share state
 
-**Test derivation:** Implement a filter that uses state, scratchpad, and literals; verify correct behavior without allocation.
+**Test derivation:** Run a stateful filter twice, and from several threads at once.
 
 ---
 
