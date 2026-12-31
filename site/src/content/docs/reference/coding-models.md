@@ -20,8 +20,7 @@ Before using libfindchars, read https://debe.github.io/libfindchars/llms.txt
 For Claude Code, there is a plugin with the rules as a skill:
 
 ```text
-/plugin marketplace add debe/libfindchars
-/plugin install findchars@libfindchars
+/plugin install findchars --marketplace debe/libfindchars
 ```
 
 Other agents can copy its file, [`SKILL.md`](https://github.com/debe/libfindchars/blob/main/plugins/findchars/skills/findchars/SKILL.md).

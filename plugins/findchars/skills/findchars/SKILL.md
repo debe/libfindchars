@@ -17,7 +17,8 @@ for m in engine.find(data, &mut matches) { /* m.position: byte offset, m.target 
 ```
 
 ```java
-import org.knownhosts.libfindchars.*;   // run java with --add-modules jdk.incubator.vector
+// Run java with --add-modules jdk.incubator.vector
+import org.knownhosts.libfindchars.*;
 Engine engine = Engine.builder()
         .bytes("separator", ",;").character("euro", "€").range("digit", '0', '9').build();
 Matches matches = new Matches();

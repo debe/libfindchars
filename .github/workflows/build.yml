@@ -81,13 +81,9 @@ jobs:
       - run: cargo doc --no-deps --workspace
         env:
           RUSTDOCFLAGS: -D warnings
-      # findchars-csv resolves findchars from crates.io, where it is not
-      # published yet, so its package is only listed.
       - name: Package dry-run
         if: matrix.target == 'x86_64'
-        run: |
-          cargo publish --dry-run -p findchars
-          cargo package --list -p findchars-csv
+        run: cargo publish --dry-run -p findchars -p findchars-csv
 
   rust-msrv:
     runs-on: ubuntu-latest
