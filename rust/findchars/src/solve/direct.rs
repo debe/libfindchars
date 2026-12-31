@@ -28,7 +28,7 @@ fn rectangles(class: &Class) -> Vec<Class> {
 }
 
 /// `parts` must be disjoint rectangles, at most log2(`width`) of them.
-fn table(parts: &[Class]) -> GroupTable {
+fn table(width: usize, parts: &[Class]) -> GroupTable {
     let mut table = GroupTable {
         lo: [0; 16],
         hi: [0; 16],
@@ -41,6 +41,10 @@ fn table(parts: &[Class]) -> GroupTable {
             table.hi[(b >> 4) as usize] |= bit;
         }
     }
+    // `lean/` proves that this cannot fail; every table is checked regardless.
+    if let Err(why) = table.check(width) {
+        unreachable!("direct construction made a wrong table: {why}");
+    }
     table
 }
 
@@ -51,10 +55,13 @@ fn bits(width: usize) -> usize {
 /// `None` when the classes have more rectangles than a value has bits.
 pub(super) fn construct(width: usize, classes: &[Class]) -> Option<GroupTable> {
     let parts: Vec<Class> = classes.iter().flat_map(rectangles).collect();
-    (parts.len() <= bits(width)).then(|| table(&parts))
+    (parts.len() <= bits(width)).then(|| table(width, &parts))
 }
 
 /// One class in as many groups as it needs. Always works.
 pub(super) fn spread(width: usize, class: &Class) -> Vec<GroupTable> {
-    rectangles(class).chunks(bits(width)).map(table).collect()
+    rectangles(class)
+        .chunks(bits(width))
+        .map(|parts| table(width, parts))
+        .collect()
 }

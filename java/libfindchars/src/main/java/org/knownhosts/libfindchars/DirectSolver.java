@@ -38,7 +38,7 @@ final class DirectSolver {
     }
 
     /// `parts` must be disjoint rectangles, at most log2(width) of them.
-    private static GroupTable table(List<ByteClass> parts) {
+    private static GroupTable table(int width, List<ByteClass> parts) {
         int[] lo = new int[16];
         int[] hi = new int[16];
         int[] internal = new int[parts.size()];
@@ -49,7 +49,13 @@ final class DirectSolver {
                 hi[b >> 4] |= 1 << k;
             }
         }
-        return new GroupTable(lo, hi, List.copyOf(parts), internal);
+        var table = new GroupTable(lo, hi, List.copyOf(parts), internal);
+        // `lean/` proves that this cannot fail; every table is checked regardless.
+        var wrong = table.check(width);
+        if (wrong != null) {
+            throw new AssertionError("direct construction made a wrong table: " + wrong);
+        }
+        return table;
     }
 
     private static int bits(int width) {
@@ -59,7 +65,7 @@ final class DirectSolver {
     /// @return `null` when the classes have more rectangles than a value has bits
     static GroupTable construct(int width, List<ByteClass> classes) {
         var parts = classes.stream().flatMap(c -> rectangles(c).stream()).toList();
-        return parts.size() <= bits(width) ? table(parts) : null;
+        return parts.size() <= bits(width) ? table(width, parts) : null;
     }
 
     /// One class in as many groups as it needs. Always works.
@@ -67,7 +73,7 @@ final class DirectSolver {
         var parts = rectangles(c);
         var groups = new ArrayList<GroupTable>();
         for (int i = 0; i < parts.size(); i += bits(width)) {
-            groups.add(table(parts.subList(i, Math.min(i + bits(width), parts.size()))));
+            groups.add(table(width, parts.subList(i, Math.min(i + bits(width), parts.size()))));
         }
         return groups;
     }
