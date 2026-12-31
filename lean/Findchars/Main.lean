@@ -1,6 +1,8 @@
 import Findchars.Derive
 import Findchars.Solve
 import Findchars.Neon
+import Findchars.Avx2
+import Findchars.Avx512
 
 /-!
 # The engine finds what the reference search finds
@@ -418,10 +420,16 @@ theorem build_correct {S : Isa} (L : S.Lawful) (h2 : 2 ≤ S.W)
       exact ⟨e.fits v L, fun data => find_correct L v e rfl data⟩
   · cases h
 
-/-- NEON: an engine that builds returns exactly what the reference search does. -/
-theorem neon_correct (ask : List ByteClass → Except String (Option Answer))
-    (targets : List Target) (p : Plan) (h : build 16 ask targets = .ok p) :
-    ∃ f : Fits Neon.isa p, ∀ data, (find Neon.isa p f data).map decode = spec targets data :=
-  build_correct Neon.lawful (by decide) ask targets p h
+/-- An engine that builds returns exactly what the reference search returns. -/
+def Correct (S : Isa) : Prop :=
+  ∀ (ask : List ByteClass → Except String (Option Answer)) (targets : List Target) (p : Plan),
+    build S.W ask targets = .ok p →
+    ∃ f : Fits S p, ∀ data, (find S p f data).map decode = spec targets data
+
+theorem neon_correct : Correct Neon.isa := build_correct Neon.lawful (by decide)
+
+theorem avx2_correct : Correct Avx2.isa := build_correct Avx2.lawful (by decide)
+
+theorem avx512_correct : Correct Avx512.isa := build_correct Avx512.lawful (by decide)
 
 end Findchars

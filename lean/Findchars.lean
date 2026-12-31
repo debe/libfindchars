@@ -5,6 +5,9 @@ import Findchars.Kernel
 import Findchars.Scan
 import Findchars.Bits
 import Findchars.Neon
+import Findchars.X86
+import Findchars.Avx2
+import Findchars.Avx512
 import Findchars.Utf8
 import Findchars.Config
 import Findchars.Needs
