@@ -1,0 +1,6 @@
+name = "findchars"
+defaultTargets = ["Findchars"]
+
+# No dependencies: core Lean suffices, and CI builds in seconds.
+[[lean_lib]]
+name = "Findchars"
