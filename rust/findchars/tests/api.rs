@@ -131,14 +131,20 @@ fn solve_008_tables_round_trip() {
     }
 }
 
+/// Whether this is the published crate. In the repository, missing shared files
+/// must fail the test.
+fn packaged() -> bool {
+    std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.cargo_vcs_info.json")).exists()
+}
+
 /// Tables written by Rust; the Java tests read the same files.
 /// `UPDATE_GOLDEN=1` rewrites them, which needs z3.
 #[test]
 fn solve_008_tables_are_shared_with_java() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/tables");
     let update = std::env::var_os("UPDATE_GOLDEN").is_some();
-    if !dir.exists() && !update {
-        return; // the packaged crate does not contain the spec
+    if packaged() {
+        return; // the published crate does not contain the shared files
     }
     let direct = || {
         Engine::builder()

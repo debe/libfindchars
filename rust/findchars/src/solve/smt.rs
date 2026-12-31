@@ -101,6 +101,12 @@ pub(super) fn parse_model(stdout: &str, classes: &[Class]) -> Result<GroupTable,
 mod tests {
     use super::*;
 
+    /// Whether this is the published crate. In the repository, missing shared files
+    /// must fail the test.
+    fn packaged() -> bool {
+        std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/.cargo_vcs_info.json")).exists()
+    }
+
     /// Byte-for-byte what `spec/smt/` holds. `UPDATE_GOLDEN=1` rewrites it.
     #[test]
     fn solve_007_scripts_match_the_shared_files() {
@@ -122,8 +128,8 @@ mod tests {
             ),
         ];
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/smt");
-        if !dir.exists() && std::env::var_os("UPDATE_GOLDEN").is_none() {
-            return; // the packaged crate does not contain the spec
+        if packaged() {
+            return; // the published crate does not contain the shared files
         }
         for (name, width, classes) in cases {
             let path = dir.join(format!("{name}.smt2"));
