@@ -1,0 +1,43 @@
+---
+title: What is proved
+description: The theorems about libfindchars, and what they rest on.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+SIMD code fails in ways that tests miss: one byte value, at one offset, on one CPU. So the algorithms of libfindchars are modelled in [Lean 4](https://lean-lang.org), instruction by instruction, and proved correct.
+
+> **An engine that builds returns exactly what a naive search returns**: on NEON, AVX2, AVX-512, the portable backend and the JVM with 128, 256 and 512 bits, for every configuration and every input of any length.
+
+<Figure name="proofs" title="Map of the proof" text="Every box is a Lean module. Select one to see what it rests on, what rests on it, and which source files it models." />
+
+## Also proved
+
+| Theorem | Statement |
+|---|---|
+| [UTF8-003](./requirements/#utf8-003) | In valid UTF-8, a character matches exactly where it occurs |
+| [SOLVE-001](./requirements/#solve-001) | Tables that pass the check classify every byte correctly, wherever they came from |
+| [SOLVE-005](./requirements/#solve-005) | Solving always ends with correct tables, whatever z3 answers |
+| [CSV-002](./requirements/#csv-002) | The CSV parser returns the rows and fields of a byte-by-byte grammar |
+| [CSV-001](./requirements/#csv-001) | Reading what an RFC 4180 writer wrote returns the original rows |
+
+## What you still have to trust
+
+A proof is about a model. These links between the model and your computer are tested, not proved:
+
+- **The model matches the code.** It was written by hand from the Rust and Java sources. CI fails when modelled code changes without a review, and both languages must reproduce results computed by Lean.
+- **The instructions do what their definitions say.** Rust tests the same laws on the real CPU.
+- **The compilers and the CPU**: rustc, LLVM, HotSpot. In Java also the loading of a class per engine.
+- **Lean's kernel** and its three standard axioms. CI rejects every other axiom and every gap in a proof.
+
+Custom filters, target names, the format of saved tables and the text of the z3 script are not modelled. Tests cover them.
+
+## Check it yourself
+
+```bash
+cd lean
+lake build       # checks all proofs, in seconds
+lake exe audit   # lists the requirements and checks the axioms
+```
+
+The Lean files are also the specification of the library. [Read it as a list](./requirements/).

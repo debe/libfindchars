@@ -7,8 +7,16 @@ name = "findchars"
 version = "1.0.0-rc.1"
 
 [[package]]
+name = "findchars-csv"
+version = "1.0.0-rc.1"
+dependencies = [
+ "findchars",
+]
+
+[[package]]
 name = "findchars-site"
 version = "0.0.0"
 dependencies = [
  "findchars",
+ "findchars-csv",
 ]

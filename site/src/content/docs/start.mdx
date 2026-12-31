@@ -1,0 +1,100 @@
+---
+title: Get started
+description: Add libfindchars to a Rust or Java project and run a first search.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+Version 1.0 is a release candidate and not yet on crates.io or Maven Central. Until then, take it from GitHub.
+
+## Add it
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+Rust 1.94 or newer. No dependencies.
+
+```bash
+cargo add findchars --git https://github.com/debe/libfindchars
+```
+
+</TabItem>
+<TabItem label="Java">
+
+JDK 25 or newer. No dependencies.
+
+```bash
+git clone https://github.com/debe/libfindchars
+cd libfindchars/java
+./mvnw install -DskipTests -pl libfindchars,libfindchars-csv -am
+```
+
+```xml
+<dependency>
+  <groupId>org.knownhosts</groupId>
+  <artifactId>libfindchars</artifactId>
+  <version>1.0.0-rc.1</version>
+</dependency>
+```
+
+Start java with `--add-modules jdk.incubator.vector`. The JDK's Vector API is not enabled by default. A modular application also needs `requires org.knownhosts.libfindchars;`.
+
+</TabItem>
+</Tabs>
+
+## Search
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Engine, Matches};
+
+let engine = Engine::builder()
+    .bytes("separator", b",;")
+    .char("euro", '€')
+    .range("digit", b'0'..=b'9')
+    .build()?;
+
+let mut matches = Matches::new(); // reuse it for the next input
+for m in engine.find("a,5€".as_bytes(), &mut matches) {
+    println!("{} at {}", engine.name(m.target), m.position);
+}
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import java.nio.charset.StandardCharsets;
+import org.knownhosts.libfindchars.*;
+
+Engine engine = Engine.builder()
+        .bytes("separator", ",;")
+        .character("euro", "€")
+        .range("digit", '0', '9')
+        .build();
+
+byte[] data = "a,5€".getBytes(StandardCharsets.UTF_8);
+Matches matches = new Matches(); // reuse it for the next input
+for (Match m : engine.find(data, matches)) {
+    System.out.println(engine.name(m.target()) + " at " + m.position());
+}
+```
+
+</TabItem>
+</Tabs>
+
+Both print:
+
+```text
+separator at 1
+digit at 2
+euro at 3
+```
+
+## Four things to know
+
+- **Build once, search often.** Building an engine may take seconds; searching is fast. An engine is immutable and can be shared between threads. `Matches` belongs to one thread at a time.
+- **A position is a byte offset**, not a character index. A character is reported at its first byte.
+- **Targets must not overlap**, so every match has exactly one target.
+- **Some configurations need z3 while building.** The error says so and lists the ways out. See [Without z3](../guides/without-z3/).

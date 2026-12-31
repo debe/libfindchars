@@ -1,0 +1,72 @@
+---
+title: Targets
+description: Byte sets, characters and ranges, and how matches name them.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+A target is something you want to find. There are three kinds:
+
+| Kind | Matches | Rust | Java |
+|---|---|---|---|
+| Byte set | Any of these ASCII bytes | `bytes("space", b" \t")` | `bytes("space", " \t")` |
+| Character | One character, reported at its first byte | `char("euro", '€')` | `character("euro", "€")` |
+| Range | Every byte from one value to another | `range("digit", b'0'..=b'9')` | `range("digit", '0', '9')` |
+
+## Which target was it?
+
+A match carries the number of its target. The first declared target is 0, the next is 1, on every CPU. Compare numbers in hot loops, not names.
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Engine, Matches, TargetId};
+
+const COMMA: TargetId = TargetId::new(0);
+const NEWLINE: TargetId = TargetId::new(1);
+
+let engine = Engine::builder().bytes("comma", b",").bytes("newline", b"\n").build()?;
+let mut matches = Matches::new();
+let (mut fields, mut rows) = (0, 0);
+for m in engine.find(b"a,b\nc,d\n", &mut matches) {
+    match m.target {
+        COMMA => fields += 1,
+        NEWLINE => { fields += 1; rows += 1 }
+        _ => unreachable!(),
+    }
+}
+assert_eq!((fields, rows), (4, 2));
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import org.knownhosts.libfindchars.*;
+
+final int COMMA = 0, NEWLINE = 1;
+
+Engine engine = Engine.builder().bytes("comma", ",").bytes("newline", "\n").build();
+Matches matches = engine.find("a,b\nc,d\n".getBytes(), new Matches());
+int fields = 0, rows = 0;
+for (int i = 0; i < matches.size(); i++) { // no Match objects
+    switch (matches.target(i)) {
+        case COMMA -> fields++;
+        case NEWLINE -> { fields++; rows++; }
+    }
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Rules
+
+- **Put bytes that mean the same into one set.** `bytes("space", b" \t\r\n")` is one target. Four targets would cost more and tell you more than you need.
+- **Targets must not overlap.** `5` and the range `0` to `9` in one engine is an [error](../../reference/errors/#fc006). Split the range around it.
+- **Ranges are ranges of bytes**, not of characters, and compare as unsigned numbers. A range from 0x80 to 0xFF finds every byte of all characters that are not ASCII.
+- **An engine has at most 255 targets.**
+
+## Large inputs
+
+Offsets have 64 bits. In Java, pass a `MemorySegment` for memory-mapped files and direct buffers; in Rust, any byte slice, such as one from `memmap2`. Use `Matches` again for the next input: it keeps its memory, so later searches allocate nothing.

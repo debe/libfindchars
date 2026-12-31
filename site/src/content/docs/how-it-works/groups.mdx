@@ -1,0 +1,16 @@
+---
+title: Shuffle groups
+description: What happens when the targets do not fit into one pair of tables.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+A pair of tables with its third, cleaning table is a *shuffle group*. If the targets do not fit into one group, they are divided over several. Each byte belongs to one group only, and all others yield zero for it. So the results can simply be combined with OR.
+
+<Figure name="groups" title="Stacked groups" text="Each layer is the grid of all 256 bytes as one group sees it. Add targets until a layer is full, or give it more lanes." />
+
+This figure runs without z3 and divides as soon as the threads run out. **With z3, the library first tries to fit all targets into one group**, and only divides if there is no solution or none is found in time.
+
+## What it costs
+
+Each further group adds three lookups, an AND and an OR per vector. `group_count()` in Rust and `groupCount()` in Java tell how many an engine has. If that is too many, put bytes that mean the same into one target.

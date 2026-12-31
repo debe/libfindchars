@@ -1,0 +1,27 @@
+/* The page: Starlight with the colours and type of the figures. */
+:root {
+  --sl-font: "Familjen Grotesk", system-ui, sans-serif;
+  --sl-font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --sl-content-width: 60rem;
+  --sl-text-base: 1.0625rem;
+  --sl-color-accent-low: #1b2a5e; --sl-color-accent: #5b86f5; --sl-color-accent-high: #c3d2ff;
+  --sl-color-white: #fff; --sl-color-gray-1: #eceefb; --sl-color-gray-2: #c5cae6; --sl-color-gray-3: #a4abcf;
+  --sl-color-gray-4: #59639a; --sl-color-gray-5: #38427a; --sl-color-gray-6: #1c2447; --sl-color-gray-7: #161c38;
+  --sl-color-black: #10152b;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #dfe7ff; --sl-color-accent: #2f5bd0; --sl-color-accent-high: #1c3680;
+  --sl-color-white: #151c3a; --sl-color-gray-1: #1d2548; --sl-color-gray-2: #2d3663; --sl-color-gray-3: #5a6180;
+  --sl-color-gray-4: #8a91b0; --sl-color-gray-5: #c5cbe3; --sl-color-gray-6: #e9ecf8; --sl-color-gray-7: #f4f6fc;
+  --sl-color-black: #fff;
+}
+.sl-markdown-content > :is(p, ul, ol, table, blockquote) { max-width: 46rem; }
+h1, h2, h3 { letter-spacing: -.015em; text-wrap: balance; }
+
+.kind { font-size: .85rem; padding: .1em .55em; border-radius: 4px; border: 1.5px solid currentColor; margin-inline-start: .4em; }
+.kind.proved { background: var(--sl-color-white); color: var(--sl-color-black); }
+.kind.tested { border-style: dashed; }
+.req { padding-block: .9rem; border-top: 1px solid var(--sl-color-gray-5); scroll-margin-top: 5rem; }
+.req:target { background: var(--sl-color-gray-6); box-shadow: -.8rem 0 0 var(--sl-color-gray-6), .8rem 0 0 var(--sl-color-gray-6); }
+.req .lean { overflow-x: auto; font-size: .85rem; padding: .8rem; background: var(--sl-color-gray-6); }
+.soft { color: var(--sl-color-gray-3); }

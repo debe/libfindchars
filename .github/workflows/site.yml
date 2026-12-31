@@ -1,0 +1,81 @@
+name: Website
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: site
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: temurin
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/install-z3
+      - uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}
+      - name: Install elan
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: npm ci
+      - run: npm run generate
+      - run: npm test
+      - run: npm run build
+      - run: node scripts/links.mjs
+      - name: API documentation
+        run: |
+          (cd ../java && ./mvnw -q -Prelease -Dgpg.skip=true -DskipTests package -pl libfindchars,libfindchars-csv -am)
+          (cd ../rust && cargo doc --no-deps -p findchars -p findchars-csv)
+          mkdir -p dist/api/java dist/api/java-csv
+          cp -R ../rust/target/doc dist/api/rust
+          unzip -q ../java/libfindchars/target/*-javadoc.jar -d dist/api/java
+          unzip -q ../java/libfindchars-csv/target/*-javadoc.jar -d dist/api/java-csv
+          test -f dist/api/rust/findchars/index.html
+          test -f dist/api/java/index.html
+      - name: Examples compile
+        run: node scripts/snippets.mjs
+      - if: github.event_name == 'push'
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site/dist
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

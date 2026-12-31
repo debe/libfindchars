@@ -1,0 +1,20 @@
+---
+title: Tables
+description: How two lookup tables with 16 entries recognise a set of bytes, and how z3 finds them.
+tableOfContents: false
+---
+import Figure from "../../../components/Figure.astro";
+
+Think of a loom. A byte's low half picks a column of threads, its high half picks a row. Where they cross, only the bits that both have remain.
+
+<Figure name="matrix" title="Nibble matrix" text="All 256 bytes, with the low table along the top and the high table at the left. Click a thread end to flip its bit, and watch what breaks." />
+
+A pair of tables is right when every target byte arrives at its own value and **no other byte arrives at one of them**. Leftover values are harmless: a third lookup turns them into zero. Whatever produced the tables, the library checks them for all 256 bytes before it uses them.
+
+## Two ways to find them
+
+**One bit per target** always works while there are enough bits. A vector of 16 lanes leaves four, 32 lanes five, 64 lanes six. A set may need more than one bit: a bit always covers a rectangle, columns crossed with rows.
+
+**Sharing bits** fits more targets into one pair, but is a puzzle. libfindchars hands it to z3, a solver for exactly such constraints.
+
+<Figure name="solver" title="What z3 does better" text="Six targets of JSON on a CPU with 16 lanes. Click a byte to see the constraints it adds to the script." />

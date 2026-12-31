@@ -1,0 +1,54 @@
+---
+// Draws a figure at build time. The browser loads its code once it comes into view.
+import { readFile } from "node:fs/promises";
+import { load } from "../figures/library.js";
+interface Props { name: string; title: string; text: string }
+const { name, title, text } = Astro.props;
+const figures = import.meta.glob("../figures/*.js", { import: "default" });
+const figure: any = await figures[`../figures/${name}.js`]();
+const library: any = await load(await readFile("generated/findchars.wasm"));
+library.base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+---
+<figure class="figure not-content" id={`figure-${name}`}>
+  <figcaption><h3>{title}</h3><p>{text}</p></figcaption>
+  <fc-figure name={name}><Fragment set:html={figure.view(structuredClone(figure.state), library)} /></fc-figure>
+  <noscript><p class="note">This is a still picture. With JavaScript you can change it.</p></noscript>
+  {figure.share && <button type="button" class="share" hidden>Copy link to this state</button>}
+</figure>
+
+<script>
+  import { load } from "../figures/library.js";
+  import { mount } from "../figures/figure.js";
+  import wasm from "../../generated/findchars.wasm?url";
+
+  const figures = import.meta.glob("../figures/*.js", { import: "default" });
+  let library: Promise<any> | undefined;
+
+  customElements.define("fc-figure", class extends HTMLElement {
+    connectedCallback() {
+      const seen = new IntersectionObserver(async ([entry]) => {
+        if (!entry.isIntersecting) return;
+        seen.disconnect();
+        const name = this.getAttribute("name")!;
+        library ??= fetch(wasm).then(r => r.arrayBuffer()).then(load).then((l: any) => {
+          l.base = import.meta.env.BASE_URL.replace(/\/?$/, "/");
+          return l;
+        });
+        const [figure, lib] = await Promise.all([figures[`../figures/${name}.js`](), library]);
+        const { link } = mount(this, name, figure, lib);
+        this.dataset.ready = "";
+        const share = this.parentElement!.querySelector<HTMLButtonElement>(".share");
+        if (!share) return;
+        share.hidden = false;
+        share.onclick = async () => {
+          const url = link();
+          history.replaceState(null, "", url);
+          await navigator.clipboard?.writeText(url).catch(() => {});
+          share.textContent = "Link copied";
+          setTimeout(() => { share.textContent = "Copy link to this state"; }, 1500);
+        };
+      }, { rootMargin: "400px" });
+      seen.observe(this);
+    }
+  });
+</script>

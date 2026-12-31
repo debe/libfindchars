@@ -1,0 +1,186 @@
+/* A colour always means the same target. */
+.figure {
+  --bg: var(--sl-color-black); --ink: var(--sl-color-white); --soft: var(--sl-color-gray-3);
+  --cloth: var(--sl-color-gray-6); --line: var(--sl-color-gray-5); --bad: #ff6b7d;
+  --d0: #d0382b; --d1: #f2bd1d; --d2: #128a86; --d3: #a04cb8; --d4: #f07f24; --d5: #3f74ea; --d6: #ee6f9f; --d7: #5b9a2e;
+  --d8: #18a7d0; --d9: #8a5a2b; --d10: #b9c92f; --d11: #7f88ab;
+  margin: 2.2rem 0; padding: clamp(14px, 2.4vw, 26px); border: 1.5px solid var(--line); border-radius: 10px;
+  color: var(--ink); font-size: 1rem; line-height: 1.45; container-type: inline-size; scroll-margin-top: 5rem;
+}
+:root[data-theme="light"] .figure { --bad: #c9102c; }
+.figure *, .figure { box-sizing: border-box; }
+.figure > figcaption { margin-bottom: 1.1rem; }
+.figure h3 { margin: 0 0 .25rem; font-size: 1.5rem; line-height: 1.15; }
+.figure h4 { margin: 1.1rem 0 .5rem; font-size: 1.05rem; }
+.figure p { margin: 0; max-width: 68ch; }
+.figure > figcaption p, .figure .soft, .figure .note, .figure .legend { color: var(--soft); }
+.figure .note { margin-top: .6rem; }
+.figure .note.bad { color: var(--bad); }
+.figure code, .figure input, .figure pre, .figure svg text, .figure .lane { font-family: var(--sl-font-mono); }
+.figure a { color: var(--sl-color-text-accent); }
+.figure ul { margin: .2rem 0 .8rem; padding-left: 1.1rem; }
+
+.dye.d0 { --c: var(--d0); --t: #fff; } .dye.d1 { --c: var(--d1); --t: #151c3a; }
+.dye.d2 { --c: var(--d2); --t: #fff; } .dye.d3 { --c: var(--d3); --t: #fff; }
+.dye.d4 { --c: var(--d4); --t: #151c3a; } .dye.d5 { --c: var(--d5); --t: #fff; }
+.dye.d6 { --c: var(--d6); --t: #151c3a; } .dye.d7 { --c: var(--d7); --t: #151c3a; }
+.dye.d8 { --c: var(--d8); --t: #151c3a; } .dye.d9 { --c: var(--d9); --t: #fff; }
+.dye.d10 { --c: var(--d10); --t: #151c3a; } .dye.d11 { --c: var(--d11); --t: #151c3a; }
+
+/* Controls */
+.figure button, .figure input:not([type=range]) {
+  font: inherit; min-height: 44px; padding: 0 .75rem; border: 1.5px solid var(--line); border-radius: 6px;
+  background: transparent; color: inherit;
+}
+.figure button { cursor: pointer; }
+.figure button:hover:not(:disabled) { border-color: var(--ink); }
+.figure button:disabled { opacity: .45; cursor: default; }
+.figure button[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.figure :focus-visible { outline: 3px solid #4b86ff; outline-offset: 2px; }
+.figure .share { margin-top: 1rem; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: .7rem; }
+.figure .controls { display: flex; flex-wrap: wrap; gap: .8rem 1rem; align-items: end; margin-bottom: 1.1rem; }
+.figure .controls .row { margin: 0; }
+.figure .field { display: block; flex: 1 1 12rem; }
+.figure .two + .field, .figure .stack + .field { margin: 1.4rem 0 .6rem; }
+.figure .field span { display: block; margin-bottom: .25rem; font-weight: 700; }
+.figure .field input { width: 100%; }
+.figure .choice { display: inline-flex; }
+.figure .choice button { border-radius: 0; margin-left: -1.5px; }
+.figure .choice button:first-child { border-radius: 6px 0 0 6px; margin: 0; }
+.figure .choice button:last-child { border-radius: 0 6px 6px 0; }
+.figure .choice button:only-child { border-radius: 6px; }
+.figure .scrub { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; margin-top: 1rem; }
+.figure .scrub button:first-child { min-width: 5.2rem; }
+.figure .scrub input { flex: 1 1 9rem; min-height: 44px; accent-color: var(--ink); }
+.figure .say { margin-top: .9rem; min-height: 3em; }
+
+/* Lanes */
+.bench { overflow-x: auto; padding: 3px; }
+.lanerow { display: grid; grid-template-columns: 5.8rem 1fr; align-items: center; gap: .4rem; margin-bottom: 4px; min-width: calc(6.2rem + var(--lanes) * 27px); padding-block: 1px; }
+.lanerow > b { position: sticky; left: 0; background: var(--bg); font-size: .95rem; padding-block: .4rem; z-index: 1; transition: color .3s; }
+.lanerow:not(.now) > b { color: var(--soft); font-weight: 500; }
+.cells { display: grid; grid-template-columns: repeat(var(--lanes), minmax(0, 1fr)); gap: 3px; }
+.figure .lane {
+  min-height: 36px; padding: 0; border: 0; border-radius: 3px; background: var(--cloth); color: var(--ink);
+  display: grid; place-content: center; text-align: center; line-height: 1.1; font-size: .95rem; font-weight: 500;
+  transition: background-color .35s, color .35s, opacity .35s;
+}
+.figure .lane small { font-size: .8rem; color: inherit; display: block; }
+.figure .lane.sign { font-size: 1.12rem; font-weight: 700; }
+.figure .lane.dye { background: var(--c); color: var(--t); }
+.figure .lane.past { opacity: .35; }
+.figure .lane.sel { outline: 2.5px solid var(--ink); outline-offset: 0; }
+.figure .lane.ahead { border: 2px dashed var(--soft); }
+.figure .lane.both { background: linear-gradient(135deg, var(--c) 50%, var(--other) 50%); color: #fff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.lanerow.later .lane { opacity: .4; }
+.threads { display: grid; grid-auto-flow: column; gap: 2px; height: 26px; justify-content: center; }
+.threads i { width: 4px; border-radius: 2px; background: var(--line); opacity: .5; transform: scaleY(.14); transition: transform .4s, background-color .3s; }
+.threads i.on { background: var(--c, var(--ink)); opacity: 1; transform: none; }
+.found { display: flex; flex-wrap: wrap; gap: 5px; margin-top: .6rem !important; min-height: 32px; max-width: none !important; font-family: var(--sl-font-mono); }
+.found span { background: var(--c); color: var(--t); border-radius: 3px; padding: .15em .5em; font-weight: 700; font-size: .9rem; }
+.found em { color: var(--soft); font-style: normal; font-family: var(--sl-font); }
+
+/* Grids of bytes */
+.figure .two { display: grid; gap: 1.2rem 2rem; grid-template-columns: minmax(0, 1fr); }
+@container (min-width: 640px) { .figure .two { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); } .figure .two.map { grid-template-columns: minmax(0, 1fr); } }
+@container (min-width: 760px) { .figure .two.map { grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); } }
+.figure svg { display: block; width: 100%; height: auto; touch-action: manipulation; }
+.draft { border-radius: 6px; }
+.draft text { font-size: 11px; text-anchor: middle; font-weight: 700; fill: var(--soft); pointer-events: none; }
+.draft text.on { fill: var(--t); }
+.draft .cloth, .draft .cell { fill: var(--cloth); }
+.draft .cell { transition: fill .3s; }
+.draft .cell.dye { fill: var(--c); }
+.draft g[data-do] { cursor: pointer; }
+.draft .hit { fill: transparent; }
+.draft .knot { fill: var(--line); transition: r .2s, fill .2s; }
+.draft .knot.on { fill: var(--c, var(--ink)); }
+.draft .wrong rect { fill: var(--bg); stroke: var(--bad); stroke-width: 2; }
+.draft .wrong path { stroke: var(--bad); stroke-width: 2.5; }
+.draft .rest { fill: var(--soft); }
+.draft .cursor { fill: none; stroke: var(--ink); stroke-width: 2.5; }
+.figure .legend { display: flex; flex-wrap: wrap; gap: .3rem 1.2rem; margin-top: .8rem; font-size: .95rem; }
+.legend span { display: inline-flex; align-items: center; gap: .45rem; }
+.legend i { width: 14px; height: 14px; border-radius: 3px; flex: none; }
+.legend .k1 { background: var(--d0); } .legend .k2 { width: 9px; height: 9px; background: var(--soft); transform: rotate(45deg); border-radius: 0; }
+.legend .k3 { border: 2px solid var(--bad); } .legend .k4 { border: 2px dashed var(--soft); }
+.legend .k5 { background: linear-gradient(135deg, var(--d0) 50%, var(--d1) 50%); } .legend .k6 { background: var(--ink); border-radius: 50%; width: 9px; height: 9px; }
+.targets > div { display: grid; grid-template-columns: 18px minmax(0, 1fr) 44px; gap: 8px; align-items: center; margin-bottom: 6px; }
+.targets i { height: 30px; border-radius: 3px; background: var(--c); }
+.figure .targets button { padding: 0; font-size: 1.25rem; }
+.sum { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; align-items: center; }
+.bits { display: grid; grid-template-columns: repeat(8, minmax(0, 44px)); gap: 3px; }
+.figure .bits button, .figure .bits b { padding: 0; font: 700 1rem var(--sl-font-mono); display: grid; place-items: center; border-radius: 4px; }
+.figure .bits b { min-height: 32px; background: var(--cloth); }
+.figure .bits b.on { background: var(--ink); color: var(--bg); }
+.figure .strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); gap: 3px; margin-top: .8rem; }
+.figure .strip .lane { min-height: 46px; }
+.figure table { border-collapse: collapse; margin: 1rem 0; width: 100%; }
+.figure th, .figure td { text-align: left; padding: .35rem .6rem .35rem 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.values i { display: inline-block; width: 12px; height: 18px; border-radius: 2px; background: var(--c); vertical-align: -4px; margin-right: 8px; }
+.smt { font-size: .82rem; line-height: 1.55; overflow-x: auto; margin: 0; padding: .7rem .8rem; background: var(--cloth); border-radius: 6px; min-height: 10.6em; }
+
+/* Shuffle groups */
+.figure .stack { max-width: 640px; margin: .6rem auto 1.2rem; }
+.stack .plane > polygon:first-child { fill: var(--cloth); fill-opacity: .4; stroke: var(--line); }
+.stack .plane.sum > polygon:first-child { fill-opacity: 1; stroke: var(--ink); stroke-width: 1.5; }
+.stack .cell { fill: var(--c); cursor: pointer; }
+.stack .beam { stroke: var(--c); stroke-width: 2; stroke-dasharray: 3 5; animation: fall 1.2s linear infinite; }
+.stack text { fill: var(--ink); font-size: 15px; font-weight: 700; }
+@keyframes fall { to { stroke-dashoffset: -8; } }
+.meters { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: .6rem 1.4rem; }
+.meters > div { display: grid; grid-template-columns: 5rem 1fr; align-items: center; }
+.meter { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 3px; }
+.meter i { height: 32px; border-radius: 3px; border: 1.5px dashed var(--line); font: 700 1rem/29px var(--sl-font-mono); text-align: center; }
+.meter i.dye { background: var(--c); color: var(--t); border-color: var(--c); }
+
+/* Quotes */
+.bench.plain svg { min-width: 560px; }
+.graph g:focus-visible { outline: none; } .graph g:focus-visible rect { stroke: #4b86ff; stroke-width: 5; }
+.net text { font-size: 15px; }
+.net .label { font-family: var(--sl-font); font-size: 17px; font-weight: 500; fill: var(--soft); }
+.net .big { font-size: 20px; text-anchor: middle; fill: var(--ink); pointer-events: none; }
+.net .strong { font-weight: 700; fill: var(--sl-color-text-accent); }
+.net .cut { opacity: .45; text-decoration: line-through; }
+.net [data-do] { cursor: pointer; }
+.net .key { fill: var(--cloth); transition: fill .35s; }
+.net [data-do]:hover .key { stroke: var(--ink); stroke-width: 2; }
+.net .key.in { fill: color-mix(in srgb, var(--d1) 38%, var(--bg)); }
+.net .wire { stroke: var(--line); stroke-width: 1.2; transition: stroke .35s, stroke-width .35s; }
+.net .wire.on { stroke: var(--d1); stroke-width: 3.5; }
+.net .node { fill: var(--bg); stroke: var(--line); stroke-width: 2; transition: fill .35s; }
+.net .node.on { fill: var(--d1); stroke: var(--d1); }
+.net .node.later { opacity: .5; }
+.carry { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-top: .6rem; }
+.carry span { padding: .3rem .8rem; border: 1.5px solid var(--line); border-radius: 6px; }
+.carry .on { background: var(--d1); color: #151c3a; border-color: var(--d1); font-weight: 700; }
+.whole { display: flex; flex-wrap: wrap; margin-top: .8rem; font-family: var(--sl-font-mono); }
+.whole span { padding: .2em .18em; }
+.whole .in { background: color-mix(in srgb, var(--d1) 38%, var(--bg)); }
+.whole .edge { border-left: 2.5px solid var(--ink); }
+
+/* Map of the proof */
+.graph path { fill: none; stroke: var(--line); stroke-width: 1.6; }
+.graph path.below { stroke: var(--d5); stroke-width: 3; }
+.graph path.above { stroke: var(--d4); stroke-width: 3; }
+.graph g { cursor: pointer; }
+.graph rect { fill: var(--cloth); stroke: transparent; stroke-width: 2.5; }
+.graph .below rect { stroke: var(--d5); } .graph .above rect { stroke: var(--d4); }
+.graph .here rect { fill: var(--ink); }
+.graph text { font-size: 17px; font-weight: 700; fill: var(--ink); pointer-events: none; font-family: var(--sl-font) !important; }
+.graph .here text { fill: var(--bg); }
+.graph circle { fill: var(--ink); } .graph .here circle { fill: var(--bg); }
+
+@media (prefers-reduced-motion: reduce) { .figure *, .figure { animation: none !important; transition: none !important; } }
+
+/* Nesting */
+.net .num rect { fill: var(--bg); stroke: var(--line); stroke-width: 1.6; transition: fill .35s; }
+.net .num text { text-anchor: middle; font-weight: 700; fill: var(--soft); pointer-events: none; }
+.net .num.dye rect { fill: var(--c); stroke: var(--c); } .net .num.dye text { fill: var(--t); }
+.net .num.minus rect { fill: var(--ink); stroke: var(--ink); } .net .num.minus text { fill: var(--bg); }
+.net .num.later { opacity: .5; }
+.net .block { fill: var(--c); transition: opacity .4s; } .net .block.later { opacity: 0; }
+.net .ground { stroke: var(--ink); stroke-width: 2; }
+.net .key.sel { stroke: var(--ink); stroke-width: 2.5; }
+.net .sign rect { fill: transparent; } .net .sign.dye rect { fill: var(--c); } .net .sign.dye text { fill: var(--t); font-weight: 700; }

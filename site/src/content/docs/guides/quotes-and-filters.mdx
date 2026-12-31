@@ -1,0 +1,118 @@
+---
+title: Quotes and filters
+description: Ignoring matches inside quotes, and writing your own rule.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+## Ignore matches inside quotes
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Engine, Matches};
+
+let engine = Engine::builder()
+    .bytes("quote", b"\"")
+    .bytes("comma", b",")
+    .suppress_quoted("quote")
+    .build()?;
+let mut matches = Matches::new();
+engine.find(br#"a,"b,c",d"#, &mut matches);
+assert_eq!(matches.positions(), [1, 2, 6, 7]);
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import org.knownhosts.libfindchars.*;
+
+Engine engine = Engine.builder()
+        .bytes("quote", "\"")
+        .bytes("comma", ",")
+        .suppressQuoted("quote")
+        .build();
+Matches matches = engine.find("a,\"b,c\",d".getBytes(), new Matches());
+// positions 1, 2, 6 and 7; the comma at 4 is inside quotes
+```
+
+</TabItem>
+</Tabs>
+
+The quotes themselves are kept. A doubled quote closes and opens again, as CSV needs. **Backslash escapes are not recognised**, so this is not enough for JSON. [How it works](../../how-it-works/quotes/).
+
+## Write your own filter
+
+A filter sees the matches of one vector before their positions are extracted, and sets the unwanted ones to zero. This one keeps only matches outside brackets:
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{ChunkFilter, Engine, FilterState, TargetId};
+
+struct TopLevel { open: TargetId, close: TargetId }
+
+impl ChunkFilter for TopLevel {
+    fn apply(&self, lanes: &mut [u8], state: &mut FilterState) {
+        let depth = &mut state[0]; // kept from vector to vector
+        for lane in lanes {
+            if *lane == self.open.lane() {
+                *depth += 1;
+            } else if *lane == self.close.lane() {
+                *depth = depth.saturating_sub(1);
+            } else if *depth > 0 {
+                *lane = 0; // drop this match
+            }
+        }
+    }
+}
+
+let engine = Engine::builder()
+    .bytes("open", b"(")
+    .bytes("close", b")")
+    .bytes("comma", b",")
+    .filter(TopLevel { open: TargetId::new(0), close: TargetId::new(1) })
+    .build()?;
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import jdk.incubator.vector.ByteVector;
+import org.knownhosts.libfindchars.*;
+
+record TopLevel(byte open, byte close) implements ChunkFilter {
+    public ByteVector apply(ByteVector lanes, long[] state) {
+        byte[] bytes = lanes.toArray();
+        for (int i = 0; i < bytes.length; i++) {
+            if (bytes[i] == open) {
+                state[0]++; // kept from vector to vector
+            } else if (bytes[i] == close) {
+                state[0]--;
+            } else if (state[0] > 0) {
+                bytes[i] = 0; // drop this match
+            }
+        }
+        return ByteVector.fromArray(lanes.species(), bytes, 0);
+    }
+}
+
+Engine engine = Engine.builder()
+        .bytes("open", "(")
+        .bytes("close", ")")
+        .bytes("comma", ",")
+        .filter(new TopLevel(ChunkFilter.lane(0), ChunkFilter.lane(1)))
+        .build();
+```
+
+In Java, `PrefixScan` computes running totals such as this depth without a loop over bytes. [See how](../../how-it-works/nesting/).
+
+</TabItem>
+</Tabs>
+
+- A vector has 16, 32 or 64 lanes, depending on the CPU. **Anything that spans vectors belongs in the state**, which starts at zero for every search.
+- An engine has one filter. A custom filter replaces `suppress_quoted` and the other way round.
+- The filter is shared by all threads that use the engine, so it must not change itself.

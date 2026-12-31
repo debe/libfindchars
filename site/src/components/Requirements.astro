@@ -1,0 +1,34 @@
+---
+// The specification, from Lean.
+import { readFile } from "node:fs/promises";
+const spec = JSON.parse(await readFile("generated/spec.json", "utf8"));
+const REPO = "https://github.com/debe/libfindchars/blob/main/lean/Findchars/";
+const AREAS: Record<string, string> = { ENGINE: "Engine", SOLVE: "Solver", UTF8: "UTF-8", VPA: "Filters", CSV: "CSV", PERF: "Speed" };
+const lines = new Map<string, string[]>();
+for (const m of new Set<string>(spec.requirements.map((r: any) => r.module))) {
+  lines.set(m, (await readFile(`../lean/Findchars/${m}.lean`, "utf8")).split("\n"));
+}
+/** The statement of a theorem: from its keyword up to its proof. */
+const statement = (r: any) => {
+  const all = lines.get(r.module)!.slice(r.line - 1, r.endLine).join("\n");
+  const from = all.search(/^(noncomputable )?(theorem|def) /m), text = all.slice(from);
+  return r.kind === "proved" ? text.slice(0, text.search(/ :=/)) : text;
+};
+const html = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/`([^`]+)`/g, "<code>$1</code>");
+---
+{Object.entries(AREAS).map(([area, title]) => (<>
+  <h2 id={area.toLowerCase()}>{title}</h2>
+  {spec.requirements.filter((r: any) => r.id.startsWith(area + "-")).map((r: any) => (
+    <section class="req" id={r.id.toLowerCase()}>
+      <p><strong><a href={`#${r.id.toLowerCase()}`}>{r.id}</a></strong> <span class={`kind ${r.kind}`}>{r.kind}</span></p>
+      <p set:html={html(r.text)} />
+      {r.kind === "tested"
+        ? <p class="soft">Tests: {[...new Set([...r.rust, ...r.java])].map((t: any, i: number) => <>{i ? ", " : ""}<code>{t}</code></>)}</p>
+        : <details><summary>In Lean</summary><pre class="lean"><code>{statement(r)}</code></pre>
+            <p><a href={`${REPO}${r.module}.lean#L${r.line}`}>{r.kind === "proved" ? "Read the proof" : "Source"}</a>{r.uses.length > 0 && <> · Rests on {r.uses.map((u: string, i: number) => <>{i ? ", " : ""}<a href={`#${u.toLowerCase()}`}>{u}</a></>)}</>}</p></details>}
+    </section>
+  ))}
+</>))}
+<h2 id="retired">Retired</h2>
+<p>Identifiers that are no longer in use, and why.</p>
+<ul>{spec.retired.map(([id, why]: [string, string]) => <li><code>{id}</code> <span set:html={html(why)} /></li>)}</ul>

@@ -1,0 +1,49 @@
+---
+title: Unicode
+description: Finding characters of two to four bytes, and what happens with invalid UTF-8.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+Text is expected in UTF-8. A character that is not ASCII has two to four bytes there, and matches where all of them occur.
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Engine, Matches};
+
+let engine = Engine::builder().char("eacute", 'é').char("grin", '😀').build()?;
+let text = "café 😀";
+let mut matches = Matches::new();
+for m in engine.find(text.as_bytes(), &mut matches) {
+    // A position is the character's first byte, so slicing is safe.
+    let c = text[m.position..].chars().next().unwrap();
+    println!("{c} at byte {}", m.position);
+}
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import java.nio.charset.StandardCharsets;
+import org.knownhosts.libfindchars.*;
+
+Engine engine = Engine.builder().character("eacute", "é").character("grin", "😀").build();
+byte[] text = "café 😀".getBytes(StandardCharsets.UTF_8);
+for (Match m : engine.find(text, new Matches())) {
+    System.out.println(engine.name(m.target()) + " at byte " + m.position());
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Good to know
+
+- **One code point per target.** `é` can also be written as `e` followed by a combining accent. That is another sequence of bytes and does not match. Normalize the text first if both occur.
+- **Input is not validated.** In invalid UTF-8, the same bytes are searched for. A result is never out of bounds.
+- **In valid UTF-8, a match is always a whole character.** It cannot start in the middle of another one. This is [proved](../../proofs/requirements/#utf8-003).
+- **Text that is mostly ASCII costs almost nothing extra.** A vector without any other byte skips the extra lookups.
+
+[See how the bytes of a character are matched](../../how-it-works/characters/).
