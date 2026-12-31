@@ -6,7 +6,7 @@ import { test } from "node:test";
 import * as L from "../src/figures/library.js";
 import presets from "../generated/presets.js";
 import spec from "../generated/spec.json" with { type: "json" };
-import { PLACES } from "../src/figures/proofs.js";
+import { ASIDE, LABELS, PLACES } from "../src/figures/proofs.js";
 import { carries, prefix } from "../src/figures/quotes.js";
 import { network, step, unquoted } from "../src/figures/nesting.js";
 
@@ -87,5 +87,5 @@ test("every figure draws at build time, and every module is on the map", async (
     const html = figure.view(structuredClone(figure.state), lib);
     assert.ok(html.length > 1000 && !/undefined|NaN|\[object/.test(html), file);
   }
-  for (const m of spec.modules) assert.ok(m.name === "Req" || PLACES[m.name], `no place for ${m.name}`);
+  for (const m of spec.modules) assert.ok(ASIDE.includes(m.name) || PLACES[m.name] && LABELS[m.name], `no place for ${m.name}`);
 });

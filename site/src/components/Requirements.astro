@@ -4,9 +4,10 @@ import { readFile } from "node:fs/promises";
 const spec = JSON.parse(await readFile("generated/spec.json", "utf8"));
 const REPO = "https://github.com/debe/libfindchars/blob/main/lean/Findchars/";
 const AREAS: Record<string, string> = { ENGINE: "Engine", SOLVE: "Solver", UTF8: "UTF-8", VPA: "Filters", CSV: "CSV", PERF: "Speed" };
+const path = (module: string) => `${module.replaceAll(".", "/")}.lean`;
 const lines = new Map<string, string[]>();
 for (const m of new Set<string>(spec.requirements.map((r: any) => r.module))) {
-  lines.set(m, (await readFile(`../lean/Findchars/${m}.lean`, "utf8")).split("\n"));
+  lines.set(m, (await readFile(`../lean/Findchars/${path(m)}`, "utf8")).split("\n"));
 }
 /** The statement of a theorem: from its keyword up to its proof. */
 const statement = (r: any) => {
@@ -25,7 +26,7 @@ const html = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").repla
       {r.kind === "tested"
         ? <p class="soft">Tests: {[...new Set([...r.rust, ...r.java])].map((t: any, i: number) => <>{i ? ", " : ""}<code>{t}</code></>)}</p>
         : <details><summary>In Lean</summary><pre class="lean"><code>{statement(r)}</code></pre>
-            <p><a href={`${REPO}${r.module}.lean#L${r.line}`}>{r.kind === "proved" ? "Read the proof" : "Source"}</a>{r.uses.length > 0 && <> · Rests on {r.uses.map((u: string, i: number) => <>{i ? ", " : ""}<a href={`#${u.toLowerCase()}`}>{u}</a></>)}</>}</p></details>}
+            <p><a href={`${REPO}${path(r.module)}#L${r.line}`}>{r.kind === "proved" ? "Read the proof" : "Source"}</a>{r.uses.length > 0 && <> · Rests on {r.uses.map((u: string, i: number) => <>{i ? ", " : ""}<a href={`#${u.toLowerCase()}`}>{u}</a></>)}</>}</p></details>}
     </section>
   ))}
 </>))}

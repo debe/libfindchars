@@ -1,5 +1,5 @@
 import Findchars.Config
-import Findchars.Scan
+import Findchars.Plan
 
 /-!
 # From targets to classes

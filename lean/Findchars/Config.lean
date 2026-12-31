@@ -140,4 +140,26 @@ theorem match_unique {targets : List Target} (v : Valid targets) (data : List By
   · exact h
   · exact (main k j hk hj h mk mj).elim
 
+/-- A result holds `(i, j)` exactly if target `j` matches at offset `i`: nothing
+is missed, and nothing else is reported. -/
+@[req "ENGINE-006"]
+theorem mem_spec {targets : List Target} (v : Valid targets) (data : List Byte) (i j : Nat) :
+    (i, j) ∈ spec targets data ↔
+      i < data.length ∧ ∃ h : j < targets.length, targets[j].matchesAt data i = true := by
+  simp only [spec, List.mem_filterMap, List.mem_range, Option.map_eq_some_iff]
+  constructor
+  · rintro ⟨i', hi, j', hj, e⟩
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj e
+    obtain ⟨h, m, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hj
+    exact ⟨hi, h, m⟩
+  · rintro ⟨hi, h, m⟩
+    refine ⟨i, hi, j, ?_, rfl⟩
+    cases e : targets.findIdx? (·.matchesAt data i) with
+    | none =>
+      have := List.findIdx?_eq_none_iff.mp e _ (List.getElem_mem h)
+      rw [m] at this; cases this
+    | some k =>
+      obtain ⟨hk, mk, _⟩ := List.findIdx?_eq_some_iff_getElem.mp e
+      rw [match_unique v data i k j hk h mk m]
+
 end Findchars

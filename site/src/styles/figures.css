@@ -165,6 +165,8 @@
 .graph path.below { stroke: var(--d5); stroke-width: 3; }
 .graph path.above { stroke: var(--d4); stroke-width: 3; }
 .graph g { cursor: pointer; }
+.graph .frame { fill: none; stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.graph text.lang { font-size: 15px; fill: var(--soft); paint-order: stroke; stroke: var(--bg); stroke-width: 6px; }
 .graph rect { fill: var(--cloth); stroke: transparent; stroke-width: 2.5; }
 .graph .below rect { stroke: var(--d5); } .graph .above rect { stroke: var(--d4); }
 .graph .here rect { fill: var(--ink); }

@@ -1,4 +1,4 @@
-import Findchars.Scan
+import Findchars.Plan
 
 /-!
 # Registers and bit tricks shared by the instruction sets
@@ -361,13 +361,6 @@ theorem emitBits_lanes (per w : Nat) (hp : w * per ≤ 64) (h0 : 0 < per) (lane 
   have : j / per < w := (Nat.div_lt_iff_lt_mul h0).mpr hj
   simp only [Function.comp_apply]
   rw [get _ this]
-
-theorem emitBits_correct (per : Nat) (S : Isa) (hp : S.W * per ≤ 64) (h0 : 0 < per) (v : S.V)
-    (base : Nat) (bits : BitVec 64)
-    (h : ∀ j < 64, bits.getLsbD j =
-      (decide (j < S.W * per) && (decide (j % per = 0) && S.lane v (j / per) != 0))) :
-    emitBits per (S.lane v) base bits = emitLanes base (S.lanes v) :=
-  emitBits_lanes per S.W hp h0 (S.lane v) base bits h
 
 /-! ## Groups in memory -/
 

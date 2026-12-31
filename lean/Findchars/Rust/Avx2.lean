@@ -1,4 +1,4 @@
-import Findchars.X86
+import Findchars.Rust.X86
 
 /-!
 # AVX2
@@ -6,7 +6,7 @@ import Findchars.X86
 Models `rust/findchars/src/kernel/avx2.rs`.
 -/
 
-namespace Findchars.Avx2
+namespace Findchars.Rust.Avx2
 
 open X86
 
@@ -284,4 +284,4 @@ theorem lawful : isa.Lawful where
     simp only [Nat.mod_one, Nat.div_one, Nat.mul_one, decide_true, Bool.true_and]
     rfl
 
-end Findchars.Avx2
+end Findchars.Rust.Avx2

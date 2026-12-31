@@ -26,7 +26,7 @@ There are no dependencies.
 ## What is trusted
 
 - Lean's kernel and its three standard axioms. `sorry` and `native_decide` are rejected.
-- The definition of each instruction in `Neon`, `X86`, `Avx2`, `Avx512` and `Jvm`.
+- The definition of each instruction in `Rust/` and `Java/`.
   Rust tests the same laws on the real CPU (`kernel/laws.rs`).
 - That the Lean model matches the Rust and Java code. It was written by hand.
   `scripts/lean-sources.py` fails when modelled code changes, and both languages
@@ -43,8 +43,10 @@ SMT script. Tests cover these.
 |---|---|
 | `Spec`, `Config`, `Utf8` | What a scan must return, and which configurations are valid |
 | `Tables`, `Needs`, `Derive`, `Solve` | From targets to checked tables |
-| `Kernel`, `Scan`, `Bits` | The scan loop, for any instruction set that obeys a list of laws |
-| `Neon`, `Avx2`, `Avx512`, `Portable` | Instructions, and proofs of those laws |
-| `Jvm`, `Prefix` | The Java loop and `PrefixScan` |
-| `Quotes`, `Csv` | The quote filter and the CSV parser |
-| `Main`, `Correct`, `Requirements` | The final theorems and the tested requirements |
+| `Plan`, `Bits`, `Engine` | What an engine executes, lane by lane, and that it finds the targets |
+| `Vpa/` | The quote filter as an automaton (`Automaton`), as a rule about matches (`Quotes`), and `PrefixScan` |
+| `Rust/` | The scan loop for any instruction set that obeys a list of laws (`Loop`), and the instruction sets |
+| `Java/` | The scan loop on the Vector API |
+| `Correct` | The main theorem: Rust and Java return what the naive search returns |
+| `Csv` | The CSV parser |
+| `Tested` | Requirements that only tests check |
