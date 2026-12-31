@@ -73,12 +73,15 @@ for (Match m : engine.find(data, matches)) {
   [z3](https://github.com/Z3Prover/z3) program while an engine is built. You can
   [save its result](https://debe.github.io/libfindchars/guides/without-z3/) and ship without it.
 - **The same in both languages**: names, numbers, error codes and results.
-- **Fast.** One core of an i7-11850H, 10 MB inputs, 15 % of the bytes match:
+- **Fast.** GB/s on one core of an i7-11850H (AVX-512), 15 % of the bytes match
+  ([more](https://debe.github.io/libfindchars/reference/speed/)):
 
 | | Rust | Java 25 |
 |---|---:|---:|
-| 8 ASCII characters | 3.3 GiB/s | 2.8 GiB/s |
-| CSV, 10 columns, 5 % quoted | 2.3 GiB/s | not measured |
+| 8 ASCII characters | 3.8 | 3.0 |
+| The same with a regex | 0.3 | 0.3 |
+| CSV, every field read | 1.8 | 1.3 |
+| The same with the `csv` crate, FastCSV | 0.8 | 0.5 |
 
 A [CSV parser](https://debe.github.io/libfindchars/guides/csv/) comes with it
 (`findchars-csv`, `libfindchars-csv`). To find only the next occurrence of one to three

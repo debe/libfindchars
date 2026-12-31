@@ -1,31 +1,33 @@
 ---
 name: benchmarks
-description: Run libfindchars parameter-sweep and CSV benchmarks (JMH for Java, Criterion for Rust), fit the cost model, and regenerate the gnuplot charts. Use when benchmarking, measuring throughput, or updating docs/sweep-data.
+description: Measure the throughput of libfindchars in Rust (Criterion) and Java (JMH), compare a change with main, or update the numbers in the README and on the website. Use when benchmarking or when a change could cost speed.
 ---
 
 # Benchmarks
 
-Run from the repo root — the scripts handle their own `cd`.
+```bash
+scripts/bench.py --quick                              # does everything run? about a minute, no result
+scripts/bench.py --java JDK25 JDK27 --save new.json   # one table in GB/s, about 20 minutes
+```
+
+Rust and Java run the same configurations on the same bytes: `scan` and `csv` in
+`rust/findchars-bench/benches/`, `ScanBenchmark` and `CsvBenchmark` in
+`java/libfindchars-bench/`. Change both together; a test compares the inputs.
+
+One configuration only:
 
 ```bash
-# Parameter sweep benchmarks (~6 min full, ~1 min quick)
-scripts/run-sweep.sh              # Full: 4D sweep (ascii, density, mb, groups)
-scripts/run-sweep.sh --quick      # Smoke test (1 fork, 1 warmup, 1 measurement)
-scripts/run-sweep.sh --perfnorm   # With hardware counters (Linux only)
-
-# CSV sweep benchmarks (SIMD scan/parse vs FastCSV)
-scripts/run-csv-sweep.sh              # Full: 3D sweep (columns, quote%, field length)
-scripts/run-csv-sweep.sh --quick      # Smoke test (1 fork, 1 warmup, 1 measurement)
-scripts/run-csv-sweep.sh --perfnorm   # With hardware counters (Linux only)
-
-# Rust equivalents
-scripts/run-sweep-rust.sh --quick
-scripts/run-csv-sweep-rust.sh --quick
-
-# Cost model fitting (requires numpy)
-python3 scripts/fit-cost-model.py docs/sweep-data/
-
-# Regenerate plots
-gnuplot java/libfindchars-bench/sweep-overview.gnuplot
-gnuplot java/libfindchars-bench/csv-sweep-overview.gnuplot
+cd rust && cargo bench -p findchars-bench --bench scan -- findchars/set-8-15
+java -jar java/libfindchars-bench/target/libfindchars-bench-*.jar ScanBenchmark.findchars -p config=set-8-15
 ```
+
+## For a result that counts
+
+- One benchmark at a time, nothing else busy. On Linux, set the CPU governor to
+  `performance` and restore it afterwards.
+- z3 on the PATH; `each-16-15` needs it.
+- Compare two versions on the same machine, one after the other. Repeat a difference
+  below 5 % before you believe it. Rows marked `~` are too noisy.
+
+The numbers are written in `README.md` and `site/src/content/docs/reference/speed.md`,
+with the machine they come from.

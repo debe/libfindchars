@@ -127,15 +127,15 @@ def zeroCopy : Tested where
 mixed UTF-8 at 1 GB/s, and doubling the targets does not halve the speed. -/
 @[req "PERF-001"]
 def scanSpeed : Tested where
-  rust := ["sweep_ascii_count", "sweep_density", "sweep_range", "sweep_utf8"]
-  java := ["SweepBenchmark"]
+  rust := ["scan"]
+  java := ["ScanBenchmark"]
 
 /-- Goal, not guarantee: one core parses CSV at 0.5 GB/s, and the quote filter
 costs less than 10% of a scan. -/
 @[req "PERF-003"]
 def csvSpeed : Tested where
-  rust := ["csv_sweep_columns", "csv_sweep_quotes", "csv_sweep_field_len"]
-  java := ["CsvSweepBenchmark"]
+  rust := ["csv"]
+  java := ["CsvBenchmark"]
 
 /-- A scan allocates nothing, except to grow storage. -/
 @[req "PERF-008"]
