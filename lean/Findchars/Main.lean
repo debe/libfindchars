@@ -338,7 +338,6 @@ theorem find_eq_filtered {S : Isa} (L : S.Lawful) {targets : List Target} (v : V
   rw [this]
 
 /-- Without a filter, the lanes hold exactly the matches of the reference search. -/
-@[req "ENGINE-005"]
 theorem lanes_decode {targets : List Target} (v : Valid targets) (data : List Byte) :
     (emitLanes 0 (quoteScan none false
       ((List.range data.length).map (storedAt targets data))).1).map decode = spec targets data := by

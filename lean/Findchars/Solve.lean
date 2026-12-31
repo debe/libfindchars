@@ -346,7 +346,10 @@ decreasing_by
 /-- The rectangles of all classes. -/
 def allParts (classes : List ByteClass) : List ByteClass := classes.flatMap rectangles
 
-/-- `ask` is z3: an error, "no table exists", or an answer. -/
+/-- The tables of one round: direct construction, else z3, else both halves on
+their own. z3 is only asked when needed, and its failure to run is an error.
+`ask` is z3: an error, "no table exists", or an answer. -/
+@[req "SOLVE-004"]
 def solveRound (w : Nat) (ask : List ByteClass → Except String (Option Answer))
     (classes : List ByteClass) : Except String (List Group) :=
   if classes = [] then .ok []

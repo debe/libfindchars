@@ -4,12 +4,19 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.lang.foreign.Arena;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.OptionalInt;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /// Building: identities, rejected configurations, saved tables.
 class EngineTest {
@@ -63,6 +70,29 @@ class EngineTest {
     }
 
     @Test
+    void engine017UnsupportedVectorSizesAreRejected() {
+        var e = assertThrows(BuildException.class, () -> b().vectorBits(64));
+        assertTrue(e.getMessage().contains("64"), e.getMessage());
+    }
+
+    /// Scans a sparse file, which takes no space on disk or heap.
+    @Test
+    void engine018OffsetsBeyond4GiB(@TempDir Path directory) throws IOException {
+        long at = (4L << 30) + 5;
+        var engine = b().bytes("comma", ",").build();
+        try (var arena = Arena.ofConfined();
+                var file = FileChannel.open(directory.resolve("sparse"), StandardOpenOption.CREATE_NEW,
+                        StandardOpenOption.READ, StandardOpenOption.WRITE, StandardOpenOption.SPARSE)) {
+            file.write(ByteBuffer.wrap(new byte[] {',', 'x'}), at);
+            var data = file.map(FileChannel.MapMode.READ_ONLY, 0, at + 2, arena);
+            var matches = new Matches();
+            engine.find(data, matches);
+            assertEquals(1, matches.size());
+            assertEquals(at, matches.position(0));
+        }
+    }
+
+    @Test
     void engine014OneEngineServesManyThreads() throws Exception {
         var engine = b().bytes("comma", ",").bytes("quote", "\"").suppressQuoted("quote").build();
         try (var threads = Executors.newFixedThreadPool(8)) {
@@ -103,7 +133,7 @@ class EngineTest {
 
     /// The files are written by the Rust tests.
     @Test
-    void solve008TablesAreSharedWithRust() throws java.io.IOException {
+    void solve008TablesAreSharedWithRust() throws IOException {
         var dir = java.nio.file.Path.of("../../spec/tables");
         assertEquals(java.nio.file.Files.readString(dir.resolve("direct.tables")),
                 b().bytes("comma", ",").character("eacute", 'é').character("euro", '€')

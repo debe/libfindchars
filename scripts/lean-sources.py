@@ -27,6 +27,10 @@ MODELS = {
     "Avx2": [RUST + "kernel/avx2.rs"],
     "Avx512": [RUST + "kernel/avx512.rs"],
     "Portable": [RUST + "kernel/portable.rs"],
+    "Csv": ["rust/findchars-csv/src/lib.rs"]
+           + [JAVA.replace("libfindchars/src", "libfindchars-csv/src") + "csv/" + f
+              for f in ("CsvParser.java", "Csv.java")],
+    "Prefix": [JAVA + "PrefixScan.java"],
     "Jvm": [JAVA + "ScanLoop.java", JAVA + "ScanPlan.java", JAVA + "Matches.java"],
 }
 

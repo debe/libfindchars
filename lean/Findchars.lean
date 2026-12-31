@@ -18,3 +18,6 @@ import Findchars.Main
 import Findchars.Quotes
 import Findchars.Jvm
 import Findchars.Correct
+import Findchars.Prefix
+import Findchars.Csv
+import Findchars.Requirements

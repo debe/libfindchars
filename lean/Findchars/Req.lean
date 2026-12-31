@@ -4,12 +4,19 @@ import Lean
 # Requirements as annotations
 
 `@[req "ENGINE-001"]` marks the declaration that states a requirement. Its doc
-comment is the requirement's text. A theorem is a proved requirement.
+comment is the requirement's text. A theorem is a proved requirement, a
+definition says what the theorems are about, and a `Tested` names tests.
 -/
 
 namespace Findchars
 
 open Lean
+
+/-- A requirement that proofs about the algorithm cannot reach, such as timing,
+threads or error texts. `lake exe audit` checks that the named tests exist. -/
+structure Tested where
+  rust : List String := []
+  java : List String := []
 
 /-- Requirement identifiers and the declarations that state them. -/
 initialize reqExt : SimplePersistentEnvExtension (String × Name) (Array (String × Name)) ←

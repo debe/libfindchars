@@ -12,7 +12,7 @@ def insideAt (quote : Nat) (ms : List (Nat × Nat)) (i : Nat) : Bool :=
 
 /-- The reference search with a quote target: quotes stay, and so does every
 match with an even number of quotes before it. -/
-@[req "VPA-003"]
+@[req "CSV-003"]
 def specQuoted (targets : List Target) (quote : Nat) (data : List Byte) : List (Nat × Nat) :=
   let ms := spec targets data
   ms.filter fun m => m.2 == quote || !insideAt quote ms m.1

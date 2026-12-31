@@ -14,6 +14,10 @@ c5f091b227196e5b  Solve  rust/findchars/src/solve/mod.rs
 3074d21cb8d4d26f  Avx2  rust/findchars/src/kernel/avx2.rs
 81e59afc68b906de  Avx512  rust/findchars/src/kernel/avx512.rs
 8a972c6e82eff232  Portable  rust/findchars/src/kernel/portable.rs
+341c8d842d960f74  Csv  rust/findchars-csv/src/lib.rs
+3c29bcf277a4bffc  Csv  java/libfindchars-csv/src/main/java/org/knownhosts/libfindchars/csv/CsvParser.java
+d81f849eb1c1c0c9  Csv  java/libfindchars-csv/src/main/java/org/knownhosts/libfindchars/csv/Csv.java
+42c8995dc9a1c767  Prefix  java/libfindchars/src/main/java/org/knownhosts/libfindchars/PrefixScan.java
 18706e0a72078a39  Jvm  java/libfindchars/src/main/java/org/knownhosts/libfindchars/ScanLoop.java
 f521b36642dee78b  Jvm  java/libfindchars/src/main/java/org/knownhosts/libfindchars/ScanPlan.java
 363b4b9e98c69798  Jvm  java/libfindchars/src/main/java/org/knownhosts/libfindchars/Matches.java

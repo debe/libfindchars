@@ -13,9 +13,9 @@ follow the same structure. See `README.md` for how it works.
 
 ## Specification
 
-`spec/` defines the observable behaviour; `spec/00-index.md` lists the documents.
-It will be replaced by annotated Lean, so do not extend the markdown.
-`spec/smt/` and `spec/tables/` hold test files that both languages must reproduce.
+`lean/` is the specification: `@[req "ENGINE-001"]` marks the declaration that states a
+requirement, and its doc comment is the text. Most are proved; see `lean/README.md`.
+`spec/` holds test files that both languages must reproduce.
 
 ## Terms
 
@@ -43,6 +43,8 @@ It will be replaced by annotated Lean, so do not extend the markdown.
 - An engine is immutable. Everything a scan changes is in `Matches`.
 - Error codes `FC001` to `FC012` are the same in both languages and never change meaning.
 - A new scan feature needs the oracle test, which compares with a naive search, in both languages.
+- Code that `lean/` models needs its proof reviewed when it changes;
+  `scripts/lean-sources.py` fails until then.
 - `.sentrux/rules.toml` limits dependencies between modules and complexity.
 
 Releases and benchmark sweeps: `.claude/skills/release/` and `.claude/skills/benchmarks/`.

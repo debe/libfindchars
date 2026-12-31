@@ -109,3 +109,33 @@ jobs:
           cache-all-crates: true
       - uses: ./.github/actions/install-z3
       - run: cargo test -p findchars -p findchars-csv
+
+  lean:
+    runs-on: ubuntu-latest
+    name: lean
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: lean
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v6
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean/lean-toolchain') }}
+      - name: Install elan
+        run: |
+          curl -fsSL https://elan.lean-lang.org/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: lake build
+      - name: Requirements, axioms and tests
+        run: lake exe audit
+      # Checks every declaration again, so that none entered without the kernel.
+      - name: Replay in the kernel
+        run: lake env leanchecker Findchars
+      - name: Modelled code is unchanged since review
+        run: python3 ../scripts/lean-sources.py
+      - name: The shared cases are up to date
+        run: |
+          lake exe corpus ../spec/corpus/scan.txt
+          git diff --exit-code ../spec/corpus

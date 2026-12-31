@@ -71,4 +71,69 @@ theorem utf8_unique (a b : Char) (l : List Byte) (ha : utf8 a <+: l) (hb : utf8 
     exact ByteArray.utf8DecodeChar?_utf8EncodeChar_append
   exact Option.some.inj ((dec a ha).symm.trans (dec b hb))
 
+/-- Only the bytes after the first of a character look like `10xxxxxx`. -/
+def isContinuation (b : Byte) : Bool := b &&& 0xC0 == 0x80
+
+theorem continuation_low : ∀ x : Byte, isContinuation (x &&& 0x3f ||| 0x80) = true := by decide
+theorem lead_2 : ∀ x : Byte, isContinuation (x &&& 0x1f ||| 0xc0) = false := by decide
+theorem lead_3 : ∀ x : Byte, isContinuation (x &&& 0x0f ||| 0xe0) = false := by decide
+theorem lead_4 : ∀ x : Byte, isContinuation (x &&& 0x07 ||| 0xf0) = false := by decide
+theorem lead_1 : ∀ x : Byte, x < 128 → isContinuation x = false := by decide
+
+theorem utf8_shape (c : Char) :
+    ∃ b l, utf8 c = b :: l ∧ isContinuation b = false ∧ ∀ x ∈ l, isContinuation x = true := by
+  have pos := c.utf8Size_pos
+  have le := c.utf8Size_le_four
+  have cases : c.utf8Size = 1 ∨ c.utf8Size = 2 ∨ c.utf8Size = 3 ∨ c.utf8Size = 4 := by omega
+  rcases cases with s | s | s | s
+  · obtain ⟨b, e, lt⟩ := utf8_ascii c (by simp [isAscii, s])
+    exact ⟨b, [], e, lead_1 b lt, by simp⟩
+  · refine ⟨_, _, by rw [utf8, String.utf8EncodeChar_eq_cons_cons s]; rfl, lead_2 _, ?_⟩
+    intro x hx
+    rw [List.mem_singleton.mp hx]; exact continuation_low _
+  · refine ⟨_, _, by rw [utf8, String.utf8EncodeChar_eq_cons_cons_cons s]; rfl, lead_3 _, ?_⟩
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
+    rintro x (rfl | rfl) <;> exact continuation_low _
+  · refine ⟨_, _, by rw [utf8, String.utf8EncodeChar_eq_cons_cons_cons_cons s]; rfl, lead_4 _, ?_⟩
+    simp only [List.map_cons, List.map_nil, List.mem_cons, List.not_mem_nil, or_false]
+    rintro x (rfl | rfl | rfl) <;> exact continuation_low _
+
+/-- In valid UTF-8, a character matches exactly where it occurs in the text, and
+never inside another character. -/
+@[req "UTF8-003"]
+theorem match_iff_occurs (c : Char) (text : List Char) (i : Nat) :
+    (Target.char c).matchesAt (text.flatMap utf8) i = true ↔
+      ∃ before after, text = before ++ c :: after ∧ i = (before.flatMap utf8).length := by
+  simp only [Target.matchesAt, List.isPrefixOf_iff_prefix]
+  obtain ⟨b, l, hc, hb, _⟩ := utf8_shape c
+  constructor
+  · induction text generalizing i with
+    | nil => intro h; simp [hc] at h
+    | cons d text ih =>
+      intro h
+      rw [List.flatMap_cons] at h
+      by_cases h0 : i = 0
+      · subst h0
+        have := utf8_unique c d _ h (List.prefix_append _ _)
+        exact ⟨[], text, by simp [this], rfl⟩
+      · by_cases hi : i < (utf8 d).length
+        · exfalso
+          obtain ⟨b', l', hd, _, tail⟩ := utf8_shape d
+          obtain ⟨r, hr⟩ := h
+          have first : (utf8 d ++ text.flatMap utf8)[i]? = some b := by
+            rw [← List.head?_drop, ← hr, hc]; rfl
+          rw [List.getElem?_append_left hi, List.getElem?_eq_getElem hi] at first
+          have mem : b ∈ l' := by
+            obtain ⟨k, rfl⟩ : ∃ k, i = k + 1 := ⟨i - 1, by omega⟩
+            simp only [hd, List.getElem_cons_succ, Option.some.injEq] at first
+            exact first ▸ List.getElem_mem _
+          rw [tail b mem] at hb; cases hb
+        · have e : i = (utf8 d).length + (i - (utf8 d).length) := by omega
+          rw [e, ← List.drop_drop, List.drop_left] at h
+          obtain ⟨before, after, rfl, hlen⟩ := ih _ h
+          exact ⟨d :: before, after, rfl, by rw [List.flatMap_cons, List.length_append]; omega⟩
+  · rintro ⟨before, after, rfl, rfl⟩
+    rw [List.flatMap_append, List.drop_left, List.flatMap_cons]
+    exact List.prefix_append _ _
+
 end Findchars

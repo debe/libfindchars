@@ -103,6 +103,6 @@ Measure it yourself: `cargo bench -p findchars-bench`, or the JMH benchmarks in
 ## Contributing
 
 Build instructions: [Java](java/CLAUDE.md), [Rust](rust/CLAUDE.md).
-Requirements: [spec](spec/00-index.md).
+Specification and proofs: [lean](lean/README.md).
 
 Apache-2.0

@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/// What must be solved, independent of the vector width ([UTF8-002]).
+/// What must be solved, independent of the vector width ([ENGINE-010]).
 ///
 /// @param rounds     the byte classes of each round. Round 0 always exists and
 ///                   may be empty; there are as many rounds as the longest

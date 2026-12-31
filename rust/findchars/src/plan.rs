@@ -59,7 +59,7 @@ pub(crate) struct Plan {
     pub filter: Filter,
 }
 
-/// What must be solved, independent of the vector width ([UTF8-002]).
+/// What must be solved, independent of the vector width ([ENGINE-010]).
 #[derive(Debug)]
 pub(crate) struct Needs {
     pub rounds: Vec<Vec<Class>>,
