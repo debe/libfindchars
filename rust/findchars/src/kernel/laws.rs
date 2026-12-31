@@ -15,15 +15,28 @@ fn random(seed: &mut u64) -> u8 {
 }
 
 #[inline(always)]
+unsafe fn read<S: Simd>(v: S::V) -> Vec<u8> {
+    let mut out = [0u8; MAX_WIDTH];
+    // SAFETY: the callers check CPU support; the buffer holds 64 bytes.
+    unsafe { S::store(out.as_mut_ptr(), v) };
+    out[..S::WIDTH].to_vec()
+}
+
+#[inline(always)]
 unsafe fn laws<S: Simd>() {
+    // SAFETY: the callers check CPU support.
+    unsafe {
+        lane_laws::<S>();
+        lookup_laws::<S>();
+    }
+}
+
+#[inline(always)]
+unsafe fn lane_laws<S: Simd>() {
     let w = S::WIDTH;
     // SAFETY: the callers check CPU support; every buffer holds 64 bytes.
     unsafe {
-        let read = |v: S::V| {
-            let mut out = [0u8; MAX_WIDTH];
-            S::store(out.as_mut_ptr(), v);
-            out[..w].to_vec()
-        };
+        let read = |v: S::V| read::<S>(v);
         let lanes = |m: S::M| read(S::keep(m, S::splat(0xFF)));
         let truth = |f: &dyn Fn(usize) -> bool| -> Vec<u8> {
             (0..w).map(|i| if f(i) { 0xFF } else { 0 }).collect()
@@ -92,8 +105,16 @@ unsafe fn laws<S: Simd>() {
                 (&positions[..], &targets[..])
             );
         }
+    }
+}
 
-        // Lookups, for all 256 bytes in every lane.
+#[inline(always)]
+unsafe fn lookup_laws<S: Simd>() {
+    let w = S::WIDTH;
+    // SAFETY: the callers check CPU support; every buffer holds 64 bytes.
+    unsafe {
+        let read = |v: S::V| read::<S>(v);
+        // All 256 bytes in every lane.
         let classes: Vec<Class> = [&b"\t"[..], b",", b"\n", &[0xC3], b"0"]
             .iter()
             .take(w.trailing_zeros() as usize)
@@ -117,6 +138,7 @@ unsafe fn laws<S: Simd>() {
             assert_eq!(read(S::lookup(S::load(input.as_ptr()), &group)), expected);
         }
         // Arbitrary tables, including raw values beyond the clean table.
+        let mut seed = 0x9E37_79B9_7F4A_7C15;
         for _ in 0..2_000 {
             let lo: [u8; 16] = std::array::from_fn(|_| random(&mut seed));
             let hi: [u8; 16] = std::array::from_fn(|_| random(&mut seed));

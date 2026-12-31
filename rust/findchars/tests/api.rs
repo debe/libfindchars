@@ -131,6 +131,49 @@ fn solve_008_tables_round_trip() {
     }
 }
 
+/// Tables written by Rust; the Java tests read the same files.
+/// `UPDATE_GOLDEN=1` rewrites them, which needs z3.
+#[test]
+fn solve_008_tables_are_shared_with_java() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../spec/tables");
+    let update = std::env::var_os("UPDATE_GOLDEN").is_some();
+    if !dir.exists() && !update {
+        return; // the packaged crate does not contain the spec
+    }
+    let direct = || {
+        Engine::builder()
+            .bytes("comma", b",")
+            .char("eacute", 'é')
+            .char("euro", '€')
+    };
+    let z3 = || {
+        Engine::builder()
+            .bytes("space", b" \t\r\n")
+            .bytes("open", b"([{")
+            .bytes("close", b")]}")
+            .bytes("operator", b"+-*/=<>")
+            .char("grin", '😀')
+    };
+    if update {
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name, builder: findchars::EngineBuilder| {
+            let text = builder.solve_tables().unwrap().to_string();
+            std::fs::write(dir.join(name), text).unwrap();
+        };
+        write("direct.tables", direct());
+        write("z3.tables", z3());
+    }
+    let read = |name| std::fs::read_to_string(dir.join(name)).unwrap();
+    // Direct construction gives the same tables everywhere, z3 may not.
+    let text = read("direct.tables");
+    assert_eq!(direct().solve_tables().unwrap().to_string(), text);
+    let tables: Tables = read("z3.tables").parse().unwrap();
+    let engine = z3().tables(tables).build().unwrap();
+    let mut matches = Matches::new();
+    let found = engine.find("a (b)<😀;".as_bytes(), &mut matches);
+    assert_eq!(found.positions(), [1, 2, 4, 5, 6]);
+}
+
 #[test]
 fn solve_008_damaged_tables_never_give_wrong_matches() {
     let config = || Engine::builder().bytes("comma", b",").char("eacute", 'é');

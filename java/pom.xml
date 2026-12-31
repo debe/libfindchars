@@ -4,17 +4,14 @@
 	<modelVersion>4.0.0</modelVersion>
 	<groupId>org.knownhosts</groupId>
   	<artifactId>libfindchars-parent</artifactId>
-    <version>0.5.0-jdk25-preview</version>
+    <version>1.0.0-rc.1</version>
   	<name>libfindchars parent</name>
-  	<description>SIMD optimized character detection library</description>
+  	<description>Finds sets of bytes and UTF-8 characters in large inputs with SIMD instructions</description>
     <packaging>pom</packaging>
-    <url>https://github.com/debe/libfindchars</url>
+    <url>https://debe.github.io/libfindchars/</url>
 
     <properties>
-        <javasmt-solver-z3.version>4.16.0</javasmt-solver-z3.version>
-        <!-- Extra surefire JVM args; CI overrides this to point
-             java.library.path at downloaded Z3 natives. -->
-        <z3.argline></z3.argline>
+        <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <flatten-maven-plugin.version>1.8.0</flatten-maven-plugin.version>
         <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
@@ -85,35 +82,11 @@
 	                <version>3.15.0</version>
 
 	                <configuration>
-	                    <!-- When compilers say false, they mean true ...
-	                         https://issues.apache.org/jira/browse/MCOMPILER-209 -->
-	                    <useIncrementalCompilation>false</useIncrementalCompilation>
-
-	                    <maxmem>512m</maxmem>
-	                    <meminitial>256m</meminitial>
-	                    <encoding>UTF-8</encoding>
-
 	                    <release>25</release>
-
-
-	                    <!-- IntelliJ needs these https://youtrack.jetbrains.com/issue/IDEA-195472 -->
-	                    <source>25</source>
-	                    <target>25</target>
-
-	                    <debug>true</debug>
-	                    <debuglevel>lines,vars,source</debuglevel>
-	                    <!-- [#2413] Make compiler warnings a bit more visible
-	                         But don't fail (yet) -->
 	                    <compilerArgs>
 	                        <arg>--add-modules=jdk.incubator.vector</arg>
+	                        <arg>-Xlint:all</arg>
 	                    </compilerArgs>
-	                    <annotationProcessorPaths>
-				        <path>
-				          <groupId>org.openjdk.jmh</groupId>
-				          <artifactId>jmh-generator-annprocess</artifactId>
-				          <version>1.37</version>
-				        </path>
-	      			</annotationProcessorPaths>
 	                </configuration>
 	            </plugin>
 	                <plugin>
@@ -121,7 +94,7 @@
 				    <artifactId>maven-surefire-plugin</artifactId>
 	                <version>3.5.5</version>
 				    <configuration>
-				      <argLine>--add-modules=jdk.incubator.vector --enable-native-access=ALL-UNNAMED ${z3.argline}</argLine>
+				      <argLine>--add-modules=jdk.incubator.vector</argLine>
 				    </configuration>
 				   <dependencies>
 	                <dependency>
@@ -203,7 +176,8 @@
 	                            <additionalJOption>--add-modules=jdk.incubator.vector</additionalJOption>
 	                        </additionalJOptions>
 	                        <encoding>UTF-8</encoding>
-	                        <doclint>none</doclint>
+	                        <doclint>all</doclint>
+	                        <failOnWarnings>true</failOnWarnings>
 	                        <quiet>true</quiet>
 	                    </configuration>
 	                </plugin>
@@ -242,8 +216,7 @@
 	</profiles>
 
 	<modules>
-		<module>libfindchars-api</module>
-		<module>libfindchars-compiler</module>
+		<module>libfindchars</module>
 		<module>libfindchars-csv</module>
 		<module>libfindchars-examples</module>
 		<module>libfindchars-bench</module>

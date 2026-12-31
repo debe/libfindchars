@@ -3,7 +3,7 @@
   <parent>
     <groupId>org.knownhosts</groupId>
     <artifactId>libfindchars-parent</artifactId>
-    <version>0.5.0-jdk25-preview</version>
+    <version>1.0.0-rc.1</version>
   </parent>
   <artifactId>libfindchars-bench</artifactId>
   <name>libfindchars-bench</name>
@@ -16,7 +16,7 @@
   <dependencies>
 	  <dependency>
 		  <groupId>org.knownhosts</groupId>
-		  <artifactId>libfindchars-compiler</artifactId>
+		  <artifactId>libfindchars</artifactId>
 		  <version>${project.version}</version>
 	  </dependency>
 	  <dependency>
@@ -49,6 +49,19 @@
   </dependencies>
   <build>
       <plugins>
+          <plugin>
+              <groupId>org.apache.maven.plugins</groupId>
+              <artifactId>maven-compiler-plugin</artifactId>
+              <configuration>
+                  <annotationProcessorPaths>
+                      <path>
+                          <groupId>org.openjdk.jmh</groupId>
+                          <artifactId>jmh-generator-annprocess</artifactId>
+                          <version>1.37</version>
+                      </path>
+                  </annotationProcessorPaths>
+              </configuration>
+          </plugin>
           <plugin>
               <groupId>org.apache.maven.plugins</groupId>
               <artifactId>maven-shade-plugin</artifactId>

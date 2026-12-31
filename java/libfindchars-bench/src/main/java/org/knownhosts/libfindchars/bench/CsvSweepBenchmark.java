@@ -70,28 +70,25 @@ public class CsvSweepBenchmark {
         csvData = CsvDataGenerator.generateCsvData(rng, DATA_SIZE, csvConfig);
 
         arena = Arena.ofAuto();
-        // Pad to next 64-byte boundary + 64 so vector reads don't go OOB
-        int paddedLen = ((csvData.length + 63) & ~63) + 64;
-        csvSegment = arena.allocate(paddedLen);
+        csvSegment = arena.allocate(csvData.length, 64);
         MemorySegment.copy(MemorySegment.ofArray(csvData), 0, csvSegment, 0, csvData.length);
-        csvSegment = csvSegment.asSlice(0, csvData.length);
 
         simdParser = CsvParser.builder()
                 .delimiter(',')
                 .quote('"')
-                .hasHeader(true)
+                .header(true)
                 .build();
     }
 
     @Benchmark
     @CompilerControl(CompilerControl.Mode.DONT_INLINE)
     public long simdParse() {
-        var result = simdParser.newInstance().parse(csvSegment);
+        var result = simdParser.parse(csvSegment);
         long bytes = 0;
-        for (int r = 0; r < result.rowCount(); r++) {
+        for (int r = 0; r < result.size(); r++) {
             var row = result.row(r);
-            for (int c = 0; c < row.fieldCount(); c++) {
-                bytes += row.rawField(c).byteSize();
+            for (int c = 0; c < row.size(); c++) {
+                bytes += row.raw(c).byteSize();
             }
         }
         return bytes;

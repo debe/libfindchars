@@ -2,62 +2,48 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Project Overview
+## Project overview
 
-libfindchars is a high-performance character detection library that uses SIMD instructions to find ASCII and multi-byte UTF-8 characters in byte sequences at ~2 GB/s per core. A constraint solver finds optimal shuffle mask configurations at build time; a template-specialized engine executes the operations at runtime.
+libfindchars finds bytes, ranges and UTF-8 characters in large inputs with SIMD
+instructions. Java (`java/`) and Rust (`rust/`) implement the same specification and
+follow the same structure. See `README.md` for how it works.
 
-Key innovation: the solver finds two 16-entry shuffle vectors whose AND yields a unique literal byte for every target character, and for every non-target a value that collides with no literal (a secondary clean LUT maps those to zero — the solver guarantees non-collision, not zero output). A single shuffle group reliably solves ~12 ASCII literals; auto-split doubles that by solving two independent halves.
+- Java: `java/CLAUDE.md`
+- Rust: `rust/CLAUDE.md`
 
 ## Specification
 
-The `spec/` directory contains the language-agnostic specification (73 requirements across 7 documents). Any conforming implementation (Java, Rust, etc.) must satisfy these requirements. `spec/00-index.md` maps each file to its requirement prefix, scope, and count.
+`spec/` defines the observable behaviour; `spec/00-index.md` lists the documents.
+It will be replaced by annotated Lean, so do not extend the markdown.
+`spec/smt/` and `spec/tables/` hold test files that both languages must reproduce.
 
-## Build Commands
+## Terms
 
-Toolchains: **JDK 25** with `--add-modules=jdk.incubator.vector` for Java (no preview features); **Rust 1.94+** for Rust.
+| Term | Meaning |
+|---|---|
+| Target | What the user asks for: a set of ASCII bytes, a character, or a range |
+| Identity | A target's index in declaration order. Stored in a lane as index + 1; 0 is no match |
+| Round | Lookup of the byte `r` places ahead. A character of `n` bytes needs rounds 0 to `n - 1` |
+| Class | Bytes that must yield the same value in one round |
+| Group | A pair of 16-entry tables plus a clean table, covering some classes of a round |
+| Direct construction | Tables without z3, one bit per rectangle of nibbles: up to 4, 5 or 6 rectangles for 16, 32 or 64 lanes |
 
-- Java: see `java/CLAUDE.md`
-- Rust: see `rust/CLAUDE.md`
+## How an engine is built
 
-Releasing and benchmark sweeps have dedicated skills — see `.claude/skills/release/` and `.claude/skills/benchmarks/`.
+1. Validate the targets. Overlapping targets are rejected.
+2. Derive rounds, classes, characters and ranges.
+3. For each round: direct construction, else z3, else split the classes and repeat.
+4. Check every table for all 256 bytes, whatever its origin.
+5. Rust selects the backend for the CPU. Java loads the scan loop as a hidden class with
+   the tables as constants.
 
-## Engine Construction Flow
+## Rules
 
-1. Define character sets via builder API
-2. `LiteralCompiler.solve()` invokes Z3 per round, with auto-split on failure
-3. Range operations get non-conflicting literal IDs outside nibble matrix
-4. `TemplateTransformer.transform()` specializes `Utf8EngineTemplate` (constant folding, DCE, private method inlining)
-5. `BytecodeInliner.inline()` transplants `Utf8Kernel` bodies
-6. If filter configured: `rewriteFilterOwner()` swaps `NoOpChunkFilter` → user class, then inlines filter + VpaKernel
-7. `defineHiddenClass()` loads specialized bytecode → ready `FindEngine`
+- SIMD code stays in the vector domain. Only the extraction of positions uses bit masks.
+- An engine is immutable. Everything a scan changes is in `Matches`.
+- Error codes `FC001` to `FC012` are the same in both languages and never change meaning.
+- A new scan feature needs the oracle test, which compares with a naive search, in both languages.
+- `.sentrux/rules.toml` limits dependencies between modules and complexity.
 
-## Key Design Patterns
-
-**Unified UTF-8 Pipeline**: Single entry point via `Utf8EngineBuilder`. The UTF-8 engine is a superset of ASCII — its fast path handles pure-ASCII data efficiently (skips classify and multi-byte gating), while supporting multi-byte characters and range operations in the same engine.
-
-**Z3 Constraint Solving**: Character detection is modeled as a satisfiability problem. The compiler feeds hundreds of bitwise constraints into Z3 to find two 16-entry shuffle vectors per group. Auto-split recursion handles groups too large for a single solve. Literal IDs share range `[1, vectorByteSize-1]`.
-
-**Annotation-Driven Template**: `Utf8EngineTemplate` is readable Java annotated with `@Inline`. `TemplateTransformer` constant-folds `@Inline int` fields, eliminates dead code, and inlines `@Inline` private methods. Then `BytecodeInliner` transplants `@Inline` static method bodies from `Utf8Kernel`, producing flat zero-overhead bytecode.
-
-**VPA Chunk Filters**: Stateful per-chunk filtering via `chunkFilter()`. A `ChunkFilter` provides an `@Inline static apply()` method running between SIMD detection and position decode. `VpaKernel` gives reusable parallel prefix primitives in O(log₂ V) steps. The engine manages all working memory (`state[8]`, `scratchpad[vbs]`, `literals[]`).
-
-**Platform-Adaptive Decode**: AVX-512 uses `VPCOMPRESSB` (single instruction). ARM/AVX2 uses `intoArray()` + scalar scatter to avoid `compress()` lambda fallback that causes `IllegalAccessError` in hidden classes. `anyTrue()` maps to a single NEON UMAXV for fast rejection of empty chunks.
-
-**Zero-Copy Architecture**: CSV results hold offsets into the original `MemorySegment`. String materialization is deferred until `CsvField.value()` is called. `CsvMatchView` iterates flat literal buffers without allocation.
-
-## Architecture Constraints
-
-Enforced via `.sentrux/rules.toml` — layer ordering, dependency boundaries, cycle count, and complexity budgets, with the intentional exemptions documented as inline comments there.
-
-## Solver Limits
-
-- **Per shuffle group**: ~12 ASCII literals. Auto-split doubles to ~20-24.
-- **Literal namespace**: `[1, vectorByteSize-1]`. AVX-512: 63 max. NEON: 15 max.
-- **Range operations**: 1 literal each, evaluated separately from nibble matrix.
-- **Multi-byte codepoints**: 1 literal each (reuse IDs across rounds).
-
-## Development Notes
-
-- Literal byte values are determined at runtime by Z3 (not compile-time constants)
-- `Utf8EngineTemplate` is **not thread-safe** (mutable `decodeTmp`, `filterState` fields)
-- `MatchStorage` is reusable across `find()` calls (engine overwrites buffers)
+Releases and benchmark sweeps: `.claude/skills/release/` and `.claude/skills/benchmarks/`.
+Both still describe 0.x.

@@ -167,19 +167,21 @@ mod tests {
 
     #[cfg(unix)]
     fn stub(name: &str, script: &str) -> (std::path::PathBuf, Solver) {
-        use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("findchars-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("z3");
-        std::fs::write(
-            &path,
-            format!(
+        // A child process writes the file. If this one did, a test starting a
+        // process at the same moment would inherit the open file, and Linux
+        // refuses to execute a file that is open for writing.
+        let written = std::process::Command::new("/bin/sh")
+            .args(["-c", "printf %s \"$2\" > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(&path)
+            .arg(format!(
                 "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'Z3 version 4.16.0'; exit; fi\n\
                  cat >/dev/null\n{script}\n"
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+            ))
+            .status();
+        assert!(written.unwrap().success());
         let solver = with_program(path.to_str().unwrap());
         (dir, solver)
     }

@@ -222,11 +222,15 @@ impl<'d> Csv<'d> {
         }
     }
 
-    fn raw(&self, field: usize) -> &'d [u8] {
+    fn raw(&self, field: usize, last_in_row: bool) -> &'d [u8] {
         let start = self.starts[field];
         let mut end = self.starts[field + 1] - 1;
         // CR before LF belongs to the line ending.
-        if end > start && self.data.get(end) == Some(&b'\n') && self.data[end - 1] == b'\r' {
+        if last_in_row
+            && end > start
+            && self.data.get(end) == Some(&b'\n')
+            && self.data[end - 1] == b'\r'
+        {
             end -= 1;
         }
         &self.data[start..end]
@@ -296,7 +300,7 @@ impl<'c, 'd> Row<'c, 'd> {
     /// The field exactly as in the input, including quotes.
     #[doc(alias = "raw_field")]
     pub fn raw(&self, column: usize) -> Option<&'d [u8]> {
-        (column < self.len).then(|| self.csv.raw(self.first + column))
+        (column < self.len).then(|| self.csv.raw(self.first + column, column + 1 == self.len))
     }
 
     /// Iterates over the values of all fields, like [`get`](Self::get).

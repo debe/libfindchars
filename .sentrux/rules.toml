@@ -1,68 +1,85 @@
 [constraints]
-max_cycles = 0           # No circular dependencies — already perfect (acyclicity=10000)
+max_cycles = 0           # No circular dependencies
 max_cc = 25              # Max cyclomatic complexity per function
 max_fn_lines = 100       # Max function length in lines
-no_god_files = false     # Allow for now — Utf8EngineTemplate and LiteralCompiler are large by design
+no_god_files = true
 
 [[layers]]
-name = "api"
-paths = ["java/libfindchars-api/src/main/java/**/*"]
+name = "java-core"
+paths = ["java/libfindchars/src/main/java/**/*"]
 order = 0
 
 [[layers]]
-name = "csv"
+name = "java-csv"
 paths = ["java/libfindchars-csv/src/main/java/**/*"]
 order = 1
 
 [[layers]]
-name = "compiler"
-paths = ["java/libfindchars-compiler/src/main/java/**/*"]
+name = "java-examples"
+paths = ["java/libfindchars-examples/src/main/java/**/*"]
+order = 2
+
+[[layers]]
+name = "java-bench"
+paths = ["java/libfindchars-bench/src/main/java/**/*"]
+order = 2
+
+[[layers]]
+name = "rust-core"
+paths = ["rust/findchars/src/**/*"]
+order = 0
+
+[[layers]]
+name = "rust-csv"
+paths = ["rust/findchars-csv/src/**/*"]
 order = 1
 
 [[layers]]
-name = "examples"
-paths = ["java/libfindchars-examples/src/main/java/**/*"]
-order = 4
+name = "rust-examples"
+paths = ["rust/findchars-examples/examples/**/*"]
+order = 2
 
 [[layers]]
-name = "bench"
-paths = ["java/libfindchars-bench/src/main/java/**/*"]
-order = 4
-
-# API is foundational — examples/bench must not leak back into it
-[[boundaries]]
-from = "java/libfindchars-api/src/main/java/**/*"
-to = "java/libfindchars-compiler/src/main/java/**/*"
-reason = "API must not depend on compiler — dependency flows compiler -> api only"
+name = "rust-bench"
+paths = ["rust/findchars-bench/benches/**/*"]
+order = 2
 
 [[boundaries]]
-from = "java/libfindchars-api/src/main/java/**/*"
-to = "java/libfindchars-examples/src/main/java/**/*"
-reason = "API must not depend on examples"
+from = "java/libfindchars/src/main/java/**/*"
+to = "java/libfindchars-csv/src/main/java/**/*"
+reason = "The engine must not depend on the CSV parser"
 
 [[boundaries]]
-from = "java/libfindchars-api/src/main/java/**/*"
+from = "java/libfindchars/src/main/java/**/*"
 to = "java/libfindchars-bench/src/main/java/**/*"
-reason = "API must not depend on bench"
-
-# Compiler must not depend on examples or bench
-[[boundaries]]
-from = "java/libfindchars-compiler/src/main/java/**/*"
-to = "java/libfindchars-examples/src/main/java/**/*"
-reason = "Compiler must not depend on examples"
+reason = "The engine must not depend on benchmarks"
 
 [[boundaries]]
-from = "java/libfindchars-compiler/src/main/java/**/*"
+from = "java/libfindchars-csv/src/main/java/**/*"
 to = "java/libfindchars-bench/src/main/java/**/*"
-reason = "Compiler must not depend on bench"
+reason = "The CSV parser must not depend on benchmarks"
 
-# Examples and bench must not depend on each other
 [[boundaries]]
 from = "java/libfindchars-examples/src/main/java/**/*"
 to = "java/libfindchars-bench/src/main/java/**/*"
-reason = "Examples must not depend on bench"
+reason = "Examples must not depend on benchmarks"
 
 [[boundaries]]
-from = "java/libfindchars-bench/src/main/java/**/*"
-to = "java/libfindchars-examples/src/main/java/**/*"
-reason = "Bench must not depend on examples"
+from = "rust/findchars/src/**/*"
+to = "rust/findchars-csv/src/**/*"
+reason = "The engine must not depend on the CSV parser"
+
+[[boundaries]]
+from = "rust/findchars/src/**/*"
+to = "rust/findchars-bench/benches/**/*"
+reason = "The engine must not depend on benchmarks"
+
+[[boundaries]]
+from = "rust/findchars-csv/src/**/*"
+to = "rust/findchars-bench/benches/**/*"
+reason = "The CSV parser must not depend on benchmarks"
+
+[[boundaries]]
+from = "rust/findchars-examples/examples/**/*"
+to = "rust/findchars-bench/benches/**/*"
+reason = "Examples must not depend on benchmarks"
