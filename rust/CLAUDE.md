@@ -8,7 +8,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test -p findchars -p findchars-csv                 # with z3 on PATH
 FINDCHARS_Z3=/nonexistent cargo test -p findchars -p findchars-csv
 cargo test --release -p findchars -- --ignored           # offsets beyond 4 GiB, needs 5 GiB
-cargo bench -p findchars-bench --bench sweep --bench csv_sweep -- simd
+cargo bench -p findchars-bench --bench scan --bench csv -- findchars
 ```
 
 `findchars` has no dependencies and no build script. z3 is an external program,

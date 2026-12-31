@@ -8,19 +8,17 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
-[dependencies]
-rand = "0.10"
-
 [dev-dependencies]
 findchars.workspace = true
 findchars-csv.workspace = true
+csv = "1"
 regex = "1"
-criterion = { version = "0.8", features = ["html_reports"] }
+criterion = "0.8"
 
 [[bench]]
-name = "sweep"
+name = "scan"
 harness = false
 
 [[bench]]
-name = "csv_sweep"
+name = "csv"
 harness = false

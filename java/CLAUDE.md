@@ -9,7 +9,7 @@ FINDCHARS_Z3=/nonexistent ./mvnw verify -pl libfindchars,libfindchars-csv
 ./mvnw -Prelease -Dgpg.skip=true -DskipTests package -pl libfindchars,libfindchars-csv -am
 ./mvnw install -DskipTests && ./mvnw -pl libfindchars-examples exec:exec \
     -Dexample=org.knownhosts.libfindchars.examples.Tokens   # or Unicode, CsvSum
-java -jar libfindchars-bench/target/libfindchars-bench-*.jar 'bench.SweepBenchmark.simd'
+java -jar libfindchars-bench/target/libfindchars-bench-*.jar ScanBenchmark.findchars
 ```
 
 The library has no dependencies. z3 is an external program, started only when an
