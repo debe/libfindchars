@@ -4,7 +4,7 @@ import { getCollection } from "astro:content";
 import { readFile } from "node:fs/promises";
 
 export const SITE = "https://debe.github.io/libfindchars/";
-const ORDER = ["start", "guides/targets", "guides/unicode", "guides/quotes-and-filters", "guides/csv", "guides/without-z3",
+const ORDER = ["start", "guides/targets", "guides/unicode", "guides/quotes-and-filters", "guides/automata", "guides/csv", "guides/without-z3",
   "reference/errors", "migration", "how-it-works", "how-it-works/tables", "how-it-works/groups", "how-it-works/characters",
   "how-it-works/quotes", "how-it-works/nesting", "proofs", "proofs/requirements", "reference/speed", "reference/coding-models"];
 

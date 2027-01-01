@@ -43,7 +43,7 @@ Two targets match the same byte or character. The message names both and what th
 
 <h2 id="fc007">FC007: Unknown target</h2>
 
-The filter for quotes names a target that was not declared.
+The filter for quotes or an automaton names a target that was not declared.
 
 **Remedy:** Check the spelling.
 
@@ -76,3 +76,9 @@ Saved tables are damaged, or belong to another configuration.
 Java only: the JDK's Vector API is an incubator module, which is off by default.
 
 **Remedy:** Start java with `--add-modules jdk.incubator.vector`. In Maven, also add it to the `argLine` of Surefire.
+
+<h2 id="fc013">FC013: Invalid automaton</h2>
+
+The rules of an [automaton](../../guides/automata/) contradict each other, lead to a state without rules, or are too many. The message names the rule.
+
+**Remedy:** Fix that rule. A state needs at least one rule; `otherwise` is enough.

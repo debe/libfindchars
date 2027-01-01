@@ -4,6 +4,7 @@ use std::ops::RangeInclusive;
 use std::sync::Arc;
 
 use crate::Matches;
+use crate::automaton::{Automaton, Table};
 use crate::error::BuildError;
 use crate::filter::{ChunkFilter, Filter};
 use crate::kernel::{self, Backend};
@@ -26,6 +27,7 @@ struct Inner {
     plan: Plan,
     backend: Backend,
     names: Vec<String>,
+    automaton: Option<Table>,
 }
 
 impl Engine {
@@ -45,6 +47,9 @@ impl Engine {
         // SAFETY: `build` checked that the CPU supports `backend`, and built
         // `plan` for its width.
         unsafe { kernel::find(*backend, plan, data, matches) };
+        if let Some(automaton) = &self.inner.automaton {
+            automaton.run(matches, data.len());
+        }
         matches
     }
 
@@ -61,6 +66,13 @@ impl Engine {
     /// Panics if `target` belongs to an engine with more targets.
     pub fn name(&self, target: TargetId) -> &str {
         &self.inner.names[target.index()]
+    }
+
+    /// The number that [`Ending::Finished`](crate::Ending::Finished) reports for
+    /// this state of the automaton.
+    pub fn state(&self, name: &str) -> Option<usize> {
+        let automaton = self.inner.automaton.as_ref()?;
+        automaton.states.iter().position(|n| n == name)
     }
 
     /// Number of targets.
@@ -101,6 +113,7 @@ pub struct EngineBuilder {
     targets: Vec<Target>,
     backend: Option<Backend>,
     filter: Option<FilterSpec>,
+    automaton: Option<Automaton>,
     tables: Option<Tables>,
 }
 
@@ -146,7 +159,8 @@ impl EngineBuilder {
     /// Drops all matches between pairs of the target `quote`.
     ///
     /// The quotes themselves are kept. A doubled quote closes and reopens, so
-    /// CSV's `""` works. Backslash escapes are not recognised.
+    /// CSV's `""` works. Backslash escapes are not recognised; an
+    /// [`automaton`](Self::automaton) can do that.
     ///
     /// ```
     /// # fn main() -> Result<(), findchars::BuildError> {
@@ -170,6 +184,13 @@ impl EngineBuilder {
     #[doc(alias = "chunk_filter")]
     pub fn filter(mut self, filter: impl ChunkFilter + 'static) -> Self {
         self.filter = Some(FilterSpec::Custom(Box::new(filter)));
+        self
+    }
+
+    /// Runs an [`Automaton`] over the matches that remain after the filter.
+    /// Replaces an earlier automaton.
+    pub fn automaton(mut self, automaton: Automaton) -> Self {
+        self.automaton = Some(automaton);
         self
     }
 
@@ -225,6 +246,14 @@ impl EngineBuilder {
             }
         };
 
+        let automaton = match &self.automaton {
+            None => None,
+            Some(automaton) => {
+                let names: Vec<&str> = self.targets.iter().map(|t| t.name.as_str()).collect();
+                Some(automaton.compile(&names)?)
+            }
+        };
+
         let width = backend.width();
         let needs = Needs::new(&self.targets);
         let solved;
@@ -250,6 +279,7 @@ impl EngineBuilder {
                 plan,
                 backend,
                 names: self.targets.into_iter().map(|t| t.name).collect(),
+                automaton,
             }),
         })
     }

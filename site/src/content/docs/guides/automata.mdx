@@ -1,0 +1,111 @@
+---
+title: Nesting and strings
+description: An automaton of your own for brackets, strings, escaped quotes and comments, with a stack of up to 1024 levels.
+---
+import { Tabs, TabItem } from "@astrojs/starlight/components";
+
+An engine finds characters. Often it depends on the context whether one counts: the bracket in `"[c"` opens nothing, and the quote in `\"` ends nothing. An `Automaton` keeps track of that. It reads the matches in order and knows two things:
+
+- a **state**, such as *value* or *string*
+- a **stack** of open brackets
+
+You describe it with one rule per case. This one understands TOML-like lists with strings and escaped quotes:
+
+<Tabs syncKey="lang">
+<TabItem label="Rust">
+
+```rust
+use findchars::{Automaton, Ending, Engine, Matches, Rule};
+
+let engine = Engine::builder()
+    .bytes("open", b"[")
+    .bytes("close", b"]")
+    .bytes("quote", b"\"")
+    .bytes("backslash", b"\\")
+    .automaton(Automaton::new("value", [
+        Rule::on("value", "open").push("list"),
+        Rule::on("value", "close").pop("list"),
+        Rule::on("value", "quote").to("string"),
+        Rule::on("string", "quote").to("value"),
+        Rule::on("string", "backslash").to("escape").discard(),
+        Rule::otherwise("string").discard(),
+        Rule::otherwise("escape").to("string").discard(),
+    ]))
+    .build()?;
+
+let mut matches = Matches::new();
+engine.find(br#"[["a\"]"]]"#, &mut matches);
+assert_eq!(matches.positions(), [0, 1, 2, 7, 8, 9]);
+
+match matches.ending() {
+    Some(Ending::Finished { depth: 0, .. }) => {} // everything closed
+    Some(Ending::Finished { depth, .. }) => println!("{depth} brackets still open"),
+    Some(Ending::Unexpected { position }) => println!("unexpected character at {position}"),
+    Some(Ending::TooDeep { position }) => println!("nested too deeply at {position}"),
+    None => {} // the engine has no automaton
+}
+```
+
+</TabItem>
+<TabItem label="Java">
+
+```java
+import org.knownhosts.libfindchars.*;
+
+Engine engine = Engine.builder()
+        .bytes("open", "[")
+        .bytes("close", "]")
+        .bytes("quote", "\"")
+        .bytes("backslash", "\\")
+        .automaton(new Automaton("value",
+                Rule.on("value", "open").push("list"),
+                Rule.on("value", "close").pop("list"),
+                Rule.on("value", "quote").to("string"),
+                Rule.on("string", "quote").to("value"),
+                Rule.on("string", "backslash").to("escape").discard(),
+                Rule.otherwise("string").discard(),
+                Rule.otherwise("escape").to("string").discard()))
+        .build();
+
+Matches matches = engine.find("[[\"a\\\"]\"]]".getBytes(), new Matches());
+// positions 0, 1, 2, 7, 8 and 9
+
+switch (matches.ending().orElseThrow()) {
+    case Ending.Finished(int state, int depth) -> System.out.println(depth + " brackets still open");
+    case Ending.Unexpected(long position) -> System.out.println("unexpected character at " + position);
+    case Ending.TooDeep(long position) -> System.out.println("nested too deeply at " + position);
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Rules
+
+| Rule | Applies |
+|---|---|
+| `on(state, target)` | At this target |
+| `otherwise(state)` | At every target without a rule of its own, and at all bytes that are no target |
+| `plain(state)` | At bytes that are no target, before `otherwise` |
+
+Without more, a rule keeps the match and stays in its state. Add what should happen:
+
+| Call | Effect |
+|---|---|
+| `to(state)` | Continue in this state |
+| `push(symbol)` | Put a symbol on the stack |
+| `pop(symbol)` | Take it off. **The rule only applies if this symbol is on top**, so `[` closed by `}` is an error unless you allow it |
+| `if_empty()`, Java `ifEmpty()` | Apply only if the stack is empty |
+| `discard()` | Do not report the match |
+
+- **At a target without a rule, the automaton stops**, and the ending says where. The matches before that stay.
+- Other bytes change nothing without a rule. That is why *escape* needs `otherwise`: the `n` in `\n` has to end it.
+- To accept the end of the input only in some states, compare the ending's state with `engine.state("value")`.
+
+## Limits
+
+- 1024 levels, 64 states and 16 symbols. Deeper input is reported, never misread.
+- An automaton reads one character at a time. It does not know what a number or a date looks like. TOML's multi-line strings (`"""`) need more states, one for each quote in a row.
+- It costs time at every match. On TOML-like text where every fourth byte matches, Rust reads 1.1 GB/s instead of 3.1 without one on an i7-11850H, and 0.6 instead of 1.0 on an M1 Pro. If [doubled quotes](../quotes-and-filters/) are all you need, `suppress_quoted` is faster. Both together work too; the quotes come first.
+
+[Proved](../../proofs/requirements/#vpa-022): for every automaton and every input, the result is the same as following the rules one byte at a time. And every *visibly pushdown automaton* [can be written](../../proofs/requirements/#vpa-021) this way. [What that is](../../how-it-works/nesting/).

@@ -17,7 +17,7 @@ export default defineConfig({
     ],
     sidebar: [
       { label: "Start", items: ["start", "migration"] },
-      { label: "Guides", items: ["guides/targets", "guides/unicode", "guides/quotes-and-filters", "guides/csv", "guides/without-z3"] },
+      { label: "Guides", items: ["guides/targets", "guides/unicode", "guides/quotes-and-filters", "guides/automata", "guides/csv", "guides/without-z3"] },
       { label: "How it works", items: ["how-it-works", "how-it-works/tables", "how-it-works/groups", "how-it-works/characters", "how-it-works/quotes", "how-it-works/nesting"] },
       { label: "Proofs", items: ["proofs", "proofs/requirements"] },
       { label: "Reference", items: ["reference/errors", "reference/speed", "reference/coding-models",

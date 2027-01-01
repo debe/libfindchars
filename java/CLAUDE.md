@@ -17,11 +17,12 @@ engine is built and direct construction does not suffice.
 
 | Class in `libfindchars` | Role |
 |---|---|
-| `Engine`, `EngineBuilder`, `Matches`, `Match`, `ChunkFilter`, `PrefixScan`, `Tables`, `BuildException` | Public API |
+| `Engine`, `EngineBuilder`, `Matches`, `Match`, `ChunkFilter`, `PrefixScan`, `Automaton`, `Rule`, `Ending`, `Tables`, `BuildException` | Public API |
 | `Target`, `Needs` | Validation; targets to rounds, classes and gates |
 | `DirectSolver`, `SmtScript`, `Z3`, `Solver` | Direct construction, SMT-LIB script, z3 process, split |
 | `GroupTable` | A solved table and **its check for all 256 bytes** |
 | `ScanPlan`, `ScanLoop` | The tables as vectors; the only scan loop |
+| `AutomatonTable` | The compiled `Automaton` and its loop over the matches |
 | `Scanner` | Loads one `ScanLoop` class per engine |
 
 - Stored lane byte = target index + 1; 0 means no match.

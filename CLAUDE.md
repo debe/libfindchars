@@ -27,6 +27,7 @@ requirement, and its doc comment is the text. Most are proved; see `lean/README.
 | Round | Lookup of the byte `r` places ahead. A character of `n` bytes needs rounds 0 to `n - 1` |
 | Class | Bytes that must yield the same value in one round |
 | Group | A pair of 16-entry tables plus a clean table, covering some classes of a round |
+| Automaton | Rules for states and a stack, run over the matches after the scan and the filter |
 | Direct construction | Tables without z3, one bit per rectangle of nibbles: up to 4, 5 or 6 rectangles for 16, 32 or 64 lanes |
 
 ## How an engine is built
@@ -42,7 +43,7 @@ requirement, and its doc comment is the text. Most are proved; see `lean/README.
 
 - SIMD code stays in the vector domain. Only the extraction of positions uses bit masks.
 - An engine is immutable. Everything a scan changes is in `Matches`.
-- Error codes `FC001` to `FC012` are the same in both languages and never change meaning.
+- Error codes `FC001` to `FC013` are the same in both languages and never change meaning.
 - A new scan feature needs the oracle test, which compares with a naive search, in both languages.
 - Code that `lean/` models needs its proof reviewed when it changes;
   `scripts/lean-sources.py` fails until then.

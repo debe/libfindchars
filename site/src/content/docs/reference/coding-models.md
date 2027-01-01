@@ -38,4 +38,4 @@ The documentation inside the packages is complete as well, so a model without ne
 1. Is the engine built once, outside of the loop?
 2. Are positions used as byte offsets, not as indices into a `String`?
 3. Does the configuration need z3 on the smallest CPU it runs on? If so, are the [tables saved](../../guides/without-z3/)?
-4. If quotes matter, can they be escaped with a backslash? Then `suppress_quoted` is not enough.
+4. If quotes matter, can they be escaped with a backslash? Then `suppress_quoted` is not enough; use an [automaton](../../guides/automata/).

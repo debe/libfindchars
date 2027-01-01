@@ -31,6 +31,7 @@ MODELS = {
            + [JAVA.replace("libfindchars/src", "libfindchars-csv/src") + "csv/" + f
               for f in ("CsvParser.java", "Csv.java")],
     "Vpa.PrefixScan": [JAVA + "PrefixScan.java"],
+    "Vpa.Pushdown": [RUST + "automaton.rs", JAVA + "Automaton.java", JAVA + "AutomatonTable.java"],
     "Java.Loop": [JAVA + "ScanLoop.java", JAVA + "ScanPlan.java", JAVA + "Matches.java"],
 }
 

@@ -38,6 +38,7 @@ Rules:
 - Targets must not overlap. bytes() accepts only ASCII.
 - More than 4 single-byte targets may need the z3 program while building, depending on the CPU. A set such as " \\t\\r\\n" counts as 2. In production, save the tables instead.
 - suppress_quoted (Java: suppressQuoted) knows doubled quotes, not backslash escapes.
+- For backslash escapes, nesting, strings and comments use .automaton(Automaton::new("start", [Rule::on("state", "target").to("state").push("symbol"), ...])). A target without a rule in the current state stops the scan; matches.ending() says where. See the page Nesting and strings.
 - To find only the next occurrence of 1 to 3 bytes, use memchr or String.indexOf instead.
 - For CSV use the CSV package. It never needs z3.
 

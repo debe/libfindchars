@@ -6,7 +6,7 @@ the declaration that states a requirement; its doc comment is the text.
 ```bash
 lake build                                    # check all proofs, seconds
 lake exe audit                                # list requirements, check axioms and tests
-lake exe corpus ../spec/corpus/scan.txt       # rewrite the shared test cases
+lake exe corpus ../spec/corpus/{scan,automaton}.txt  # rewrite the shared test cases
 python3 ../scripts/lean-sources.py            # has modelled code changed?
 ```
 
@@ -17,6 +17,8 @@ There are no dependencies.
 | Theorem | Statement |
 |---|---|
 | `every_backend_correct` | An engine that builds returns exactly what a naive search returns: on NEON, AVX2, AVX-512, the portable backend and the JVM at 128, 256 and 512 bits, for every configuration and every input |
+| `every_automaton_correct` | With an `Automaton`, it returns what the rules say when read one byte at a time, and ends at the same offset |
+| `vpa_correct` | The rules can express every deterministic visibly pushdown automaton, up to 1024 levels |
 | `match_iff_occurs` | In valid UTF-8, a character matches exactly where it occurs in the text |
 | `lookup_correct` | Tables that pass the 256-byte check classify every byte correctly, wherever they came from |
 | `solveRound_solves` | Solving always ends, and its tables pass the check, whatever z3 answers |
@@ -34,7 +36,7 @@ There are no dependencies.
 - rustc, LLVM, HotSpot and the CPU. For Java also the class loading that turns the
   tables into constants.
 
-Not modelled: custom filters, target names, saved-table parsing and the text of the
+Not modelled: custom filters, the names of targets and states, error messages, saved-table parsing and the text of the
 SMT script. Tests cover these.
 
 ## Where to look
@@ -44,7 +46,7 @@ SMT script. Tests cover these.
 | `Spec`, `Config`, `Utf8` | What a scan must return, and which configurations are valid |
 | `Tables`, `Needs`, `Derive`, `Solve` | From targets to checked tables |
 | `Plan`, `Bits`, `Engine` | What an engine executes, lane by lane, and that it finds the targets |
-| `Vpa/` | The quote filter as an automaton (`Automaton`), as a rule about matches (`Quotes`), and `PrefixScan` |
+| `Vpa/` | The quote filter as an automaton (`Automaton`), as a rule about matches (`Quotes`), `PrefixScan`, and any automaton given as rules (`Pushdown`) |
 | `Rust/` | The scan loop for any instruction set that obeys a list of laws (`Loop`), and the instruction sets |
 | `Java/` | The scan loop on the Vector API |
 | `Correct` | The main theorem: Rust and Java return what the naive search returns |

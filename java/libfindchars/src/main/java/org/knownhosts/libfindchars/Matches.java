@@ -3,6 +3,7 @@ package org.knownhosts.libfindchars;
 import java.util.Arrays;
 import java.util.Iterator;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 
 /// Reusable storage for the matches of one scan.
 ///
@@ -27,11 +28,14 @@ public final class Matches implements Iterable<Match> {
     /// Stored identities: target index + 1.
     byte[] lanes;
     int size;
+    Ending ending;
 
     // Working memory of a scan. It lives here because engines are shared.
     final byte[] work = new byte[ScanPlan.MAX_WIDTH * ScanPlan.MAX_ROUNDS];
     final byte[] padded = new byte[ScanPlan.MAX_WIDTH + ScanPlan.MAX_ROUNDS];
     final long[] filterState = new long[ChunkFilter.STATE_SIZE];
+    /// Allocated by the first scan with an automaton.
+    short[] stack;
 
     /// Creates empty storage.
     public Matches() {
@@ -54,6 +58,13 @@ public final class Matches implements Iterable<Match> {
     /// {@return whether there are no matches}
     public boolean isEmpty() {
         return size == 0;
+    }
+
+    /// Says how the engine's [Automaton] ended the last scan.
+    ///
+    /// @return the ending, or empty if the engine has no automaton
+    public Optional<Ending> ending() {
+        return Optional.ofNullable(ending);
     }
 
     /// Returns the byte offset of a match. Offsets ascend strictly.
