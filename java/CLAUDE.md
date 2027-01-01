@@ -22,6 +22,7 @@ engine is built and direct construction does not suffice.
 | `DirectSolver`, `SmtScript`, `Z3`, `Solver` | Direct construction, SMT-LIB script, z3 process, split |
 | `GroupTable` | A solved table and **its check for all 256 bytes** |
 | `ScanPlan`, `ScanLoop` | The tables as vectors; the only scan loop |
+| `PackTable` | Moves the matches of 8 lanes together |
 | `AutomatonTable` | The compiled `Automaton` and its loop over the matches |
 | `Scanner` | Loads one `ScanLoop` class per engine |
 
@@ -37,6 +38,7 @@ The class comment lists the rules. Also known:
 
 - A loop variable must not start from a constant such as `ZERO`; use `zero()`.
 - Some Vector API calls allocate: `indexInRange` (512 bits, JDK 25),
-  `LongVector.reinterpretAsBytes` (JDK 27), `convertShape`.
+  `LongVector.reinterpretAsBytes` (JDK 27), `convertShape` in most places. `emit` uses it
+  without allocating.
 - After changing the library, delete `libfindchars-bench/target` before packaging. The
   shade plugin otherwise reuses the old classes.

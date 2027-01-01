@@ -8,7 +8,7 @@ export const PLACES = {
   "Rust.Neon": [0, 2], "Rust.Avx2": [1, 2], "Rust.Avx512": [2, 2], "Rust.Portable": [3, 2], "Java.Loop": [4, 2], "Vpa.Quotes": [5, 2],
   "Rust.X86": [1.5, 3], "Vpa.Pushdown": [3.5, 3], "Rust.Loop": [1.5, 4],
   Engine: [4.5, 4], Solve: [4, 5], Derive: [5, 5],
-  Bits: [2, 6], Needs: [4.5, 6],
+  Pack: [2, 5], Bits: [2, 6], Needs: [4.5, 6],
   Plan: [3, 7], Config: [5, 7],
   "Vpa.Automaton": [2.5, 8], Tables: [3.5, 8], Utf8: [5, 8],
   Spec: [3.5, 9],
@@ -19,7 +19,7 @@ export const LABELS = {
   "Rust.Neon": "NEON", "Rust.Avx2": "AVX2", "Rust.Avx512": "AVX-512", "Rust.Portable": "Portable", "Java.Loop": "Scan loop", "Vpa.Quotes": "VPA: quotes",
   "Vpa.Pushdown": "VPA: any rules",
   "Rust.X86": "x86, shared", "Rust.Loop": "Scan loop",
-  Engine: "Engine", Solve: "Solver", Derive: "Rounds", Bits: "Registers", Needs: "Classes",
+  Engine: "Engine", Solve: "Solver", Derive: "Rounds", Pack: "Writing matches", Bits: "Registers", Needs: "Classes",
   Plan: "Plan", Config: "Valid targets", "Vpa.Automaton": "VPA: automaton", Tables: "Tables", Utf8: "UTF-8", Spec: "Naive search",
 };
 /** Modules that are not part of the proof. */

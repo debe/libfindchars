@@ -90,8 +90,9 @@ unsafe fn lane_laws<S: Simd>() {
 
             let bits = (0..w)
                 .filter(|&i| a[i] != 0)
-                .fold(0, |bits, i| bits | 1 << (i as u32 * S::BITS_PER_LANE));
+                .fold(0, |bits, i| bits | 1 << i);
             assert_eq!(S::bits(va), bits);
+            assert_eq!(S::any_lane(va), bits != 0);
 
             let mut matches = Matches::new();
             let mut out = matches.sink();
@@ -210,7 +211,7 @@ fn avx2_laws() {
 #[cfg(target_arch = "x86_64")]
 #[test]
 fn avx512_laws() {
-    #[target_feature(enable = "avx512f,avx512bw,avx512vbmi,avx512vbmi2,pclmulqdq")]
+    #[target_feature(enable = "avx512f,avx512bw,avx512vbmi,avx512vbmi2,pclmulqdq,popcnt")]
     unsafe fn run() {
         unsafe { laws::<avx512::Avx512>() }
     }

@@ -2,8 +2,8 @@
 
 use std::arch::aarch64::*;
 
-use super::Simd;
-use crate::matches::Matches;
+use super::{PACK, Pack, Simd, emit_packed};
+use crate::matches::{Matches, Sink};
 use crate::plan::{Group, Plan};
 
 pub(crate) struct Neon;
@@ -20,7 +20,6 @@ pub(super) unsafe fn find(plan: &Plan, data: &[u8], matches: &mut Matches) {
 // `store` and `lookup` access 16 bytes that the caller or `Group` provides.
 impl Simd for Neon {
     const WIDTH: usize = 16;
-    const BITS_PER_LANE: u32 = 4;
     type V = uint8x16_t;
     type M = uint8x16_t;
 
@@ -102,13 +101,63 @@ impl Simd for Neon {
             veorq_u8(m, vextq_u8::<8>(zero, m))
         }
     }
-    /// Narrowing 16-bit pairs by 4 leaves one nibble per lane.
+    #[inline(always)]
+    unsafe fn any_lane(v: uint8x16_t) -> bool {
+        unsafe { vmaxvq_u8(v) != 0 }
+    }
+    /// Gives each lane its own bit within 8, then adds neighbours three times.
     #[inline(always)]
     unsafe fn bits(v: uint8x16_t) -> u64 {
         unsafe {
-            let nonzero = vreinterpretq_u16_u8(vtstq_u8(v, v));
-            let nibbles = vreinterpret_u64_u8(vshrn_n_u16::<4>(nonzero));
-            vget_lane_u64::<0>(nibbles) & 0x1111_1111_1111_1111
+            let weights = vreinterpretq_u8_u64(vdupq_n_u64(0x8040_2010_0804_0201));
+            let sum = vandq_u8(vtstq_u8(v, v), weights);
+            let sum = vpaddq_u8(sum, sum);
+            let sum = vpaddq_u8(sum, sum);
+            let sum = vpaddq_u8(sum, sum);
+            vgetq_lane_u16::<0>(vreinterpretq_u16_u8(sum)) as u64
+        }
+    }
+    #[inline(always)]
+    unsafe fn emit(v: uint8x16_t, base: usize, out: &mut Sink<'_>) {
+        // SAFETY: forwarded.
+        unsafe { emit_packed::<Self>(v, base, out) }
+    }
+}
+
+// SAFETY of the body below: as above, with the 8 elements from the contract.
+impl Pack for Neon {
+    type Eight = uint8x8_t;
+
+    #[inline(always)]
+    unsafe fn eight(v: uint8x16_t, k: usize) -> uint8x8_t {
+        unsafe {
+            if k == 0 {
+                vget_low_u8(v)
+            } else {
+                vget_high_u8(v)
+            }
+        }
+    }
+    #[inline(always)]
+    unsafe fn pack(
+        lanes: uint8x8_t,
+        mask: usize,
+        base: usize,
+        positions: *mut usize,
+        targets: *mut u8,
+    ) {
+        unsafe {
+            let index = vld1_u8(PACK[mask].as_ptr());
+            vst1_u8(targets, vtbl1_u8(lanes, index));
+            let base = vdupq_n_u64(base as u64);
+            let index = vmovl_u8(index);
+            let low = vmovl_u16(vget_low_u16(index));
+            let high = vmovl_u16(vget_high_u16(index));
+            let positions = positions.cast::<u64>();
+            vst1q_u64(positions, vaddw_u32(base, vget_low_u32(low)));
+            vst1q_u64(positions.add(2), vaddw_u32(base, vget_high_u32(low)));
+            vst1q_u64(positions.add(4), vaddw_u32(base, vget_low_u32(high)));
+            vst1q_u64(positions.add(6), vaddw_u32(base, vget_high_u32(high)));
         }
     }
 }

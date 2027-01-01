@@ -22,6 +22,7 @@ MODELS = {
     "Solve": [RUST + "solve/mod.rs", RUST + "solve/direct.rs",
               JAVA + "Solver.java", JAVA + "DirectSolver.java"],
     "Tables": [JAVA + "GroupTable.java"],
+    "Pack": [JAVA + "PackTable.java"],
     "Rust.Loop": [RUST + "kernel/mod.rs", RUST + "matches.rs"],
     "Rust.Neon": [RUST + "kernel/neon.rs"],
     "Rust.Avx2": [RUST + "kernel/avx2.rs"],

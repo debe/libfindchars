@@ -45,6 +45,9 @@ final class ScanLoop implements Scanner {
     private static final ByteVector ZERO = ByteVector.zero(SPECIES);
     private static final VectorSpecies<Long> LONGS = SPECIES.withLanes(long.class);
     private static final int LONG_LANES = LONGS.length();
+    private static final VectorSpecies<Byte> EIGHT = ByteVector.SPECIES_64;
+    /// The number of each lane.
+    private static final ByteVector NUMBERS = ZERO.addIndex(1);
     /// Rotations by 1, 2 and 4 long lanes, and masks that clear the lanes which
     /// wrapped around.
     private static final VectorShuffle<Long> ROTATE_1 = VectorShuffle.iota(LONGS, -1, 1, true);
@@ -268,6 +271,11 @@ final class ScanLoop implements Scanner {
     }
 
     /// Appends the non-zero lanes, of which lane 0 is at offset `base`.
+    ///
+    /// How many there are is hard to predict, so writing does not branch on it. It
+    /// writes 8 matches at a time, and the next write starts after the last real
+    /// one. The first `n` lanes have at most `n` matches, so this stays within the
+    /// `WIDTH` places that [#find] made room for.
     private static int emit(byte[] work, long base, Matches matches, int count) {
         var found = ByteVector.fromArray(SPECIES, work, 0);
         var mask = found.compare(VectorOperators.NE, 0);
@@ -278,20 +286,39 @@ final class ScanLoop implements Scanner {
         byte[] lanes = matches.lanes;
         long bits = mask.toLong();
         if (WIDTH == 64) {
-            // One instruction with AVX-512. Emulated elsewhere.
+            // One instruction each with AVX-512. Emulated elsewhere.
             found.compress(mask).intoArray(lanes, count);
-            while (bits != 0) {
-                positions[count++] = base + Long.numberOfTrailingZeros(bits);
-                bits &= bits - 1;
+            NUMBERS.compress(mask).intoArray(work, WIDTH);
+            int added = Long.bitCount(bits);
+            for (int n = 0; n < added; n += 8) {
+                ByteVector.fromArray(EIGHT, work, WIDTH + n)
+                        .convertShape(VectorOperators.B2L, LONGS, 0)
+                        .reinterpretAsLongs()
+                        .add(base)
+                        .intoArray(positions, count + n);
             }
-        } else {
-            while (bits != 0) {
-                int lane = Long.numberOfTrailingZeros(bits);
-                lanes[count] = work[lane];
-                positions[count++] = base + lane;
-                bits &= bits - 1;
-            }
+            return count + added;
+        }
+        for (int first = 0; first < WIDTH; first += 8) {
+            int eight = (int) (bits >>> first) & 0xFF;
+            pack(work, first, eight, base + first, positions, lanes, count);
+            count += Integer.bitCount(eight);
         }
         return count;
+    }
+
+    /// Writes a match for each bit `i` of `mask`, at position `base + i` with the
+    /// identity from `work[first + i]`. Always writes 8; those after the last
+    /// match have no meaning.
+    private static void pack(byte[] work, int first, int mask, long base, long[] positions,
+            byte[] lanes, int count) {
+        for (int i = 0; i < 8; i += LONG_LANES) {
+            LongVector.fromArray(LONGS, PackTable.LONGS, 8 * mask + i)
+                    .add(base)
+                    .intoArray(positions, count + i);
+        }
+        ByteVector.fromArray(EIGHT, PackTable.BYTES, 8 * mask)
+                .selectFrom(ByteVector.fromArray(EIGHT, work, first))
+                .intoArray(lanes, count);
     }
 }

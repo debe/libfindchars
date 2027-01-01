@@ -80,10 +80,10 @@ for (Match m : engine.find(data, matches)) {
 
 | | Rust | Java 25 |
 |---|---:|---:|
-| 8 ASCII characters | 3.8 | 3.0 |
+| 8 ASCII characters | 6.6 | 3.7 |
 | The same with a regex | 0.3 | 0.3 |
-| CSV, every field read | 1.8 | 1.3 |
-| The same with the `csv` crate, FastCSV | 0.8 | 0.5 |
+| CSV, every field read | 2.2 | 1.6 |
+| The same with the `csv` crate, FastCSV | 0.7 | 0.5 |
 
 A [CSV parser](https://debe.github.io/libfindchars/guides/csv/) comes with it
 (`findchars-csv`, `libfindchars-csv`). To find only the next occurrence of one to three

@@ -21,7 +21,7 @@ started only when an engine is built and direct construction does not suffice.
 | `solve/` | Direct construction, SMT-LIB script, z3 process, split, **the 256-byte table check** |
 | `tables` | Saved tables |
 | `automaton` | Rules to one table, and the loop over the matches. Proved: `Vpa/Pushdown.lean` |
-| `kernel/mod.rs` | The only scan loop, generic over the `Simd` trait |
+| `kernel/mod.rs` | The only scan loop, generic over the `Simd` trait, and `emit_packed`, which writes matches 8 at a time |
 | `kernel/{neon,avx2,avx512,portable}.rs` | `Simd` per instruction set |
 | `kernel/laws.rs` | Tests the laws of `Simd` on real hardware |
 

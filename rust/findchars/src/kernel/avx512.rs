@@ -2,7 +2,7 @@
 
 use std::arch::x86_64::*;
 
-use super::Simd;
+use super::{MAX_WIDTH, Simd};
 use crate::matches::{Matches, Sink};
 use crate::plan::{Group, Plan};
 
@@ -11,7 +11,7 @@ pub(crate) struct Avx512;
 /// # Safety
 /// The CPU must support the features below, and `plan` must be built for
 /// 64-byte vectors.
-#[target_feature(enable = "avx512f,avx512bw,avx512vbmi,avx512vbmi2,pclmulqdq")]
+#[target_feature(enable = "avx512f,avx512bw,avx512vbmi,avx512vbmi2,pclmulqdq,popcnt")]
 pub(super) unsafe fn find(plan: &Plan, data: &[u8], matches: &mut Matches) {
     // SAFETY: forwarded.
     unsafe { super::scan::<Avx512>(plan, data, matches) }
@@ -22,7 +22,6 @@ pub(super) unsafe fn find(plan: &Plan, data: &[u8], matches: &mut Matches) {
 // provides.
 impl Simd for Avx512 {
     const WIDTH: usize = 64;
-    const BITS_PER_LANE: u32 = 1;
     type V = __m512i;
     type M = u64;
 
@@ -106,26 +105,50 @@ impl Simd for Avx512 {
         }
     }
     #[inline(always)]
+    unsafe fn any_lane(v: __m512i) -> bool {
+        unsafe { Self::bits(v) != 0 }
+    }
+    #[inline(always)]
     unsafe fn bits(v: __m512i) -> u64 {
         unsafe { _mm512_test_epi8_mask(v, v) }
     }
-    /// `vpcompressb` moves the non-zero lanes together.
+    /// `vpcompressb` moves the matches of all 64 lanes together. Their positions
+    /// are then written 8 at a time. Only the number of these steps is a branch.
     #[inline(always)]
     unsafe fn emit(v: __m512i, base: usize, out: &mut Sink<'_>) {
+        // SAFETY: fewer than 64 matches precede each step, in steps of 8. So it
+        // reads 8 of the 64 numbers and writes 8 of the 64 reserved places.
         unsafe {
-            let mut bits = Self::bits(v);
+            let bits = Self::bits(v);
             if bits == 0 {
                 return;
             }
             let (positions, targets) = out.reserve(Self::WIDTH);
             Self::store(targets, _mm512_maskz_compress_epi8(bits, v));
+            let mut numbers = [0u8; MAX_WIDTH];
+            let packed = _mm512_maskz_compress_epi8(bits, Self::load(NUMBERS.as_ptr()));
+            Self::store(numbers.as_mut_ptr(), packed);
+            let count = bits.count_ones() as usize;
+            let base = _mm512_set1_epi64(base as i64);
             let mut n = 0;
-            while bits != 0 {
-                *positions.add(n) = base + bits.trailing_zeros() as usize;
-                n += 1;
-                bits &= bits - 1;
+            while n < count {
+                let eight = _mm_loadl_epi64(numbers.as_ptr().add(n).cast());
+                let eight = _mm512_add_epi64(base, _mm512_cvtepu8_epi64(eight));
+                _mm512_storeu_si512(positions.add(n).cast(), eight);
+                n += 8;
             }
-            out.advance(n);
+            out.advance(count);
         }
     }
 }
+
+/// The number of each lane.
+static NUMBERS: [u8; MAX_WIDTH] = {
+    let mut numbers = [0; MAX_WIDTH];
+    let mut i = 0;
+    while i < MAX_WIDTH {
+        numbers[i] = i as u8;
+        i += 1;
+    }
+    numbers
+};

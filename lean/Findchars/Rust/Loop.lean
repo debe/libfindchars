@@ -1,10 +1,10 @@
-import Findchars.Bits
+import Findchars.Pack
 
 /-!
 # The Rust scan loop
 
 Models `rust/findchars/src/kernel/mod.rs`, function by function, over any
-instruction set that satisfies `Isa.Lawful`. A load takes a proof that it stays
+instruction set that satisfies `Isa.Lawful`. `emit_packed` is in `Pack.lean`. A load takes a proof that it stays
 inside its buffer, so the loop could not be stated if it read out of bounds.
 The result does not depend on where chunks begin: it equals one sequential pass.
 -/
@@ -441,12 +441,5 @@ theorem find_eq_sequential {p : Plan} (c : p.Checked S.W) (f : Fits S p) (data :
   simpa [find] using scan_correct L c f data 0 false
 
 end
-
-theorem emitBits_correct (per : Nat) (S : Isa) (hp : S.W * per ≤ 64) (h0 : 0 < per) (v : S.V)
-    (base : Nat) (bits : BitVec 64)
-    (h : ∀ j < 64, bits.getLsbD j =
-      (decide (j < S.W * per) && (decide (j % per = 0) && S.lane v (j / per) != 0))) :
-    emitBits per (S.lane v) base bits = emitLanes base (S.lanes v) :=
-  emitBits_lanes per S.W hp h0 (S.lane v) base bits h
 
 end Findchars.Rust

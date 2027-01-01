@@ -46,6 +46,7 @@ SMT script. Tests cover these.
 | `Spec`, `Config`, `Utf8` | What a scan must return, and which configurations are valid |
 | `Tables`, `Needs`, `Derive`, `Solve` | From targets to checked tables |
 | `Plan`, `Bits`, `Engine` | What an engine executes, lane by lane, and that it finds the targets |
+| `Pack` | Writing matches 8 at a time: none is lost, and none is written out of bounds |
 | `Vpa/` | The quote filter as an automaton (`Automaton`), as a rule about matches (`Quotes`), `PrefixScan`, and any automaton given as rules (`Pushdown`) |
 | `Rust/` | The scan loop for any instruction set that obeys a list of laws (`Loop`), and the instruction sets |
 | `Java/` | The scan loop on the Vector API |

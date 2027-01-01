@@ -6,6 +6,7 @@ import Findchars.Config
 import Findchars.Vpa.Automaton
 import Findchars.Plan
 import Findchars.Bits
+import Findchars.Pack
 import Findchars.Needs
 import Findchars.Derive
 import Findchars.Solve

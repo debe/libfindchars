@@ -21,6 +21,17 @@ def prefixXor (m : A) : A := .of fun i =>
 
 def bits (v : A) : BitVec 64 := ofBits (fun i => decide (i < 16) && v.lane i != 0) 64
 
+/-- `eight`, then `pack`: both loops over the entries of `PACK[mask]`. -/
+def pack (v : A) (k mask base : Nat) : Room (Nat × Byte) := fun i =>
+  let eight : Reg 8 := .of fun i => v.lane (8 * k + i)
+  let lane := (packTable mask i).toNat
+  (base + lane, eight.lane lane)
+
+theorem pack_spec (v : A) : Packs 16 v.lane (pack v) := by
+  intro k _ mask base i _
+  simp only [pack, packTable_toNat]
+  rw [Reg.lane_of _ (picked_lt mask i)]
+
 theorem lookup_lane (v : A) (g : Group) (h : g.check 16 = true) (i : Nat) (hi : i < 16) :
     (lookup v g).lane i = g.wanted (v.lane i) := by
   rw [← (Group.lookup_correct h (v.lane i)).2]
@@ -86,7 +97,7 @@ def isa : Isa where
   any m := (List.range 16).any fun i => m.1.lane i != 0
   last m := m.1.lane 15 != 0
   prefixXor m := .of (prefixXor m.1) _ (prefixXor_lane m)
-  emit v base := emitBits 1 v.lane base (bits v)
+  emit v base := emitPacked 16 (pack v) ((List.range 16).any fun i => v.lane i != 0) (bits v) base
 
 theorem lawful : isa.Lawful where
   pos := by decide
@@ -113,9 +124,8 @@ theorem lawful : isa.Lawful where
     rw [lane_eq_ofBool, ofBool_ne_zero]
   prefixXor m i hi := Mask.truth_of (h := prefixXor_lane m) i hi
   emit v base := by
-    refine emitBits_correct 1 isa (by decide) (by decide) v base (bits v) fun j hj => ?_
+    refine emitPacked_correct (by decide) (pack_spec v) (by simp) (fun i hi => ?_) base
     rw [bits, getLsbD_ofBits]
-    simp only [hj, Nat.mod_one, Nat.div_one, Nat.mul_one, decide_true, Bool.true_and]
-    rfl
+    simp [hi, show i < 64 by omega]
 
 end Findchars.Rust.Portable

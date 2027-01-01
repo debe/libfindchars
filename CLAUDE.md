@@ -41,7 +41,10 @@ requirement, and its doc comment is the text. Most are proved; see `lean/README.
 
 ## Rules
 
-- SIMD code stays in the vector domain. Only the extraction of positions uses bit masks.
+- SIMD code stays in the vector domain. Writing matches uses a bit mask only to count them
+  and to choose a shuffle.
+- No branch depends on how many lanes match, except one per 8 matches with 64 lanes.
+  Measure such changes on varied text: branch prediction memorises text that repeats.
 - An engine is immutable. Everything a scan changes is in `Matches`.
 - Error codes `FC001` to `FC013` are the same in both languages and never change meaning.
 - A new scan feature needs the oracle test, which compares with a naive search, in both languages.
