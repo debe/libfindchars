@@ -16,7 +16,7 @@ Both entries hold a set of targets that are still possible. The AND keeps those 
 
 <Figure name="pipeline" title="One vector, seven steps" text="Every column is a byte. The threads are the bits of a table entry, coloured by the target they stand for." />
 
-There is no loop over bytes, and no decision that depends on a single byte.
+There is no loop over bytes, and no decision that depends on a single byte. Even the matches are written without one: a last shuffle moves them together, 8 are always written, and the next ones start after the last real match.
 
 ## The pieces
 

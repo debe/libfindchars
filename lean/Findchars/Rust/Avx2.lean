@@ -201,6 +201,55 @@ theorem not_lane (a : Mask 32) : ∀ i < 32,
   rw [Reg.lane_of _ hi, Reg.lane_of _ hi, lane_eq_ofBool]
   cases a.truth i <;> decide
 
+/-- `_mm256_testz_si256`: whether `a & b` is zero. -/
+def testz (a b : Y) : Bool := (List.range 32).all fun i => a.lane i &&& b.lane i == 0
+
+/-- `_mm_loadl_epi64` of `PACK[mask]`: 8 bytes, then zeroes. -/
+def loadl_pack (mask : Nat) : Reg 16 := .of fun i => if i < 8 then packTable mask i else 0
+/-- `_mm_srli_si128`: moves the lanes down by `k`. -/
+def srli_si128 (k : Nat) (a : Reg 16) : Reg 16 := .of fun i => a.lane (i + k)
+/-- `_mm256_castsi256_si128` and `_mm256_extracti128_si256::<1>`. -/
+def half (v : Y) (h : Nat) : Reg 16 := .of fun i => v.lane (16 * h + i)
+/-- `_mm256_cvtepu8_epi64`: the lowest 4 bytes as numbers. -/
+def cvtepu8_epi64 (a : Reg 16) : Nat → Nat := fun i => (a.lane i).toNat
+
+def eight (v : Y) (k : Nat) : Reg 16 :=
+  let half := if k < 2 then half v 0 else half v 1
+  if k % 2 = 0 then half else srli_si128 8 half
+
+/-- Positions are numbers, because no input has 2^64 bytes. -/
+def pack (v : Y) (k mask base : Nat) : Room (Nat × Byte) :=
+  let index := loadl_pack mask
+  let packed := shuffle_epi8 (eight v k) index
+  let low := cvtepu8_epi64 index
+  let high := cvtepu8_epi64 (srli_si128 4 index)
+  fun i => (if i < 4 then base + low i else base + high (i - 4), packed.lane i)
+
+theorem eight_lane (v : Y) (k j : Nat) (hk : k < 4) (hj : j < 8) :
+    (eight v k).lane j = v.lane (8 * k + j) := by
+  have : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
+  rcases this with rfl | rfl | rfl | rfl <;>
+    simp [eight, half, srli_si128, Reg.lane_of, show j < 16 by omega, show j + 8 < 16 by omega] <;>
+    congr 1 <;> omega
+
+theorem pack_spec (v : Y) : Packs 32 v.lane (pack v) := by
+  intro k hk mask base i hi
+  have lt := picked_lt mask i
+  have index : ∀ j < 8, (loadl_pack mask).lane j = packTable mask j := fun j hj => by
+    rw [loadl_pack, Reg.lane_of _ (by omega), if_pos hj]
+  have n := nibble_index (packTable mask i) (by rw [packTable_toNat]; omega)
+  simp only [pack]
+  refine Prod.ext ?_ ?_
+  · simp only [cvtepu8_epi64]
+    split
+    · rw [index i hi, packTable_toNat]
+    · rw [srli_si128, Reg.lane_of _ (by omega), Nat.sub_add_cancel (by omega), index i hi,
+        packTable_toNat]
+  · simp only [shuffle_epi8]
+    rw [Reg.lane_of _ (by omega), index i hi, n.1, n.2, packTable_toNat]
+    rw [if_neg (by decide), show i / 16 * 16 = 0 by omega, Nat.zero_add,
+      eight_lane v k _ (by omega) lt]
+
 def isa : Isa where
   W := 32
   V := Y
@@ -223,7 +272,7 @@ def isa : Isa where
   any m := movemask m.1 != 0
   last m := (movemask m.1).getLsbD 31
   prefixXor m := .of (prefixXor m.1) _ (prefixXor_lane m)
-  emit v base := emitBits 1 v.lane base (bits v)
+  emit v base := emitPacked 32 (pack v) (!testz v v) (bits v) base
 
 theorem bits_spec (v : Y) (j : Nat) :
     (bits v).getLsbD j = (decide (j < 32) && v.lane j != 0) := by
@@ -279,9 +328,8 @@ theorem lawful : isa.Lawful where
   last m := movemask_bit m 31 (by decide)
   prefixXor m i hi := Mask.truth_of (h := prefixXor_lane m) i hi
   emit v base := by
-    refine emitBits_correct 1 isa (by decide) (by decide) v base (bits v) fun j hj => ?_
-    rw [bits_spec v j]
-    simp only [Nat.mod_one, Nat.div_one, Nat.mul_one, decide_true, Bool.true_and]
-    rfl
+    refine emitPacked_correct (by decide) (pack_spec v) ?_ (fun i hi => ?_) base
+    · simp [testz]
+    · rw [bits_spec v i]; simp [hi]
 
 end Findchars.Rust.Avx2

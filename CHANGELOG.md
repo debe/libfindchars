@@ -16,6 +16,9 @@ A new API for both languages. Nothing of 0.x is compatible.
 - Overlapping targets are rejected. Before, they gave wrong matches.
 - An engine is immutable and can be shared between threads.
 - Positions have 64 bits in both languages.
+- Matches are written 8 at a time instead of one by one, which makes text with many
+  irregular matches up to 2.7 times as fast. Without AVX-512, matches at strictly
+  regular distances take up to twice as long, and few matches up to 30 % longer.
 - z3 is an external program, and small configurations do not need it. Neither
   language has a dependency any more.
 - Java: the artifacts are `libfindchars` (was `-api` and `-compiler`) and

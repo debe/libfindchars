@@ -1,4 +1,5 @@
 import Findchars.Engine
+import Findchars.Pack
 
 /-!
 # The Java scan loop
@@ -116,12 +117,22 @@ def suppressQuoted (quote : Byte) (work : Reg w) (inside : Bool) : Reg w × Bool
   (orMasked (Reg.splat 0) work fun i => region.lane i == 0 || quotes i,
     inside ^^ longBit v (w / 8 - 1) 63)
 
-/-- Both variants of `emit`: with 64 lanes the identities come from `compress`. -/
+/-- `pack` for lanes `8 * k` and up. It writes `w / 8` positions at a time.
+Positions are numbers, because no input has 2^63 bytes. -/
+def pack (work : Reg w) (k mask base : Nat) : Room (Nat × Byte) :=
+  let longs := w / 8
+  let index : Reg 8 := .of (packTable mask)
+  let targets := selectFrom index (.of fun i => work.lane (8 * k + i))
+  fun i => (base + (packTable mask (i / longs * longs + i % longs)).toNat, targets.lane i)
+
+/-- `convertShape(B2L)` extends the sign. -/
+def b2l (b : Byte) : Nat := (b.signExtend 64).toNat
+
 def emit (work : Reg w) (base : Nat) : List (Nat × Byte) :=
-  let bits := ofBits (fun i => decide (i < w) && work.lane i != 0) 64
-  let pairs := emitBits 1 work.lane base bits
-  if w = 64 then (pairs.map (·.1)).zip (((List.range 64).filter bits.getLsbD).map work.lane)
-  else pairs
+  let mask := fun i => work.lane i != 0
+  let any := (List.range w).any mask
+  if w = 64 then emitCompressed work any mask b2l base
+  else emitPacked w (pack work) any (ofBits (fun i => decide (i < w) && mask i) 64) base
 
 def chunk (p : Plan) (mem : List Byte) (off base valid : Nat) (inside : Bool)
     (h : off + (w + p.look) ≤ mem.length) : List (Nat × Byte) × Bool :=
@@ -627,19 +638,26 @@ theorem suppressQuoted_spec (hw : Width w) (q : Byte) (work : Reg w) (inside : B
 
 /-! ## The loop -/
 
+theorem pack_spec (v : Reg w) : Packs w v.lane (pack v) := by
+  intro k _ mask base i hi
+  have lt := picked_lt mask i
+  have all : i / (w / 8) * (w / 8) + i % (w / 8) = i := by
+    rw [Nat.mul_comm]; exact Nat.div_add_mod i _
+  simp only [pack, selectFrom, all]
+  rw [Reg.lane_of _ hi, Reg.lane_of _ hi, packTable_toNat, Nat.mod_eq_of_lt lt, Reg.lane_of _ lt]
+
 theorem emit_correct (hw : Width w) (v : Reg w) (base : Nat) :
     emit v base = emitLanes base (lanes v) := by
   have bd := hw.bounds
-  have main := emitBits_lanes 1 w (by omega) (by decide) v.lane base
-    (ofBits (fun i => decide (i < w) && v.lane i != 0) 64) (fun j hj => by
-      rw [getLsbD_ofBits]
-      simp only [hj, Nat.mod_one, Nat.div_one, Nat.mul_one, decide_true, Bool.true_and])
+  have h8 : w % 8 = 0 := by rcases hw with h | h | h <;> omega
+  have any : (List.range w).any (fun i => v.lane i != 0) = true ↔ ∃ i < w, v.lane i ≠ 0 := by simp
   unfold emit lanes
   simp only
   split
-  · rw [← main, emitBits_eq, List.map_map, List.zip_map']
-    simp
-  · exact main
+  · exact emitCompressed_correct h8 (by omega) v any (fun _ _ => rfl) (by decide) base
+  · refine emitPacked_correct h8 (pack_spec v) any (fun i hi => ?_) base
+    rw [getLsbD_ofBits]
+    simp [hi, show i < 64 by omega]
 
 /-- What a chunk returns: its lanes, filtered and emitted. -/
 theorem chunk_eq {p : Plan} (hw : Width w) (c : Ready p w) (mem : List Byte)

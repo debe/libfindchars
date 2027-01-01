@@ -2,8 +2,8 @@
 
 use std::arch::x86_64::*;
 
-use super::Simd;
-use crate::matches::Matches;
+use super::{PACK, Pack, Simd, emit_packed};
+use crate::matches::{Matches, Sink};
 use crate::plan::{Group, Plan};
 
 pub(crate) struct Avx2;
@@ -30,7 +30,6 @@ unsafe fn up<const N: i32>(v: __m256i) -> __m256i {
 // `store` and `lookup` access 32 bytes that the caller or `Group` provides.
 impl Simd for Avx2 {
     const WIDTH: usize = 32;
-    const BITS_PER_LANE: u32 = 1;
     type V = __m256i;
     type M = __m256i;
 
@@ -135,10 +134,59 @@ impl Simd for Avx2 {
         }
     }
     #[inline(always)]
+    unsafe fn any_lane(v: __m256i) -> bool {
+        unsafe { _mm256_testz_si256(v, v) == 0 }
+    }
+    #[inline(always)]
     unsafe fn bits(v: __m256i) -> u64 {
         unsafe {
             let zero = _mm256_cmpeq_epi8(v, _mm256_setzero_si256());
             !_mm256_movemask_epi8(zero) as u32 as u64
+        }
+    }
+    #[inline(always)]
+    unsafe fn emit(v: __m256i, base: usize, out: &mut Sink<'_>) {
+        // SAFETY: forwarded.
+        unsafe { emit_packed::<Self>(v, base, out) }
+    }
+}
+
+// SAFETY of the body below: as above, with the 8 elements from the contract.
+impl Pack for Avx2 {
+    type Eight = __m128i;
+
+    #[inline(always)]
+    unsafe fn eight(v: __m256i, k: usize) -> __m128i {
+        unsafe {
+            let half = if k < 2 {
+                _mm256_castsi256_si128(v)
+            } else {
+                _mm256_extracti128_si256::<1>(v)
+            };
+            if k % 2 == 0 {
+                half
+            } else {
+                _mm_srli_si128::<8>(half)
+            }
+        }
+    }
+    #[inline(always)]
+    unsafe fn pack(
+        lanes: __m128i,
+        mask: usize,
+        base: usize,
+        positions: *mut usize,
+        targets: *mut u8,
+    ) {
+        unsafe {
+            let index = _mm_loadl_epi64(PACK[mask].as_ptr().cast());
+            let packed = _mm_shuffle_epi8(lanes, index);
+            _mm_storel_epi64(targets.cast(), packed);
+            let base = _mm256_set1_epi64x(base as i64);
+            let low = _mm256_cvtepu8_epi64(index);
+            let high = _mm256_cvtepu8_epi64(_mm_srli_si128::<4>(index));
+            _mm256_storeu_si256(positions.cast(), _mm256_add_epi64(base, low));
+            _mm256_storeu_si256(positions.add(4).cast(), _mm256_add_epi64(base, high));
         }
     }
 }

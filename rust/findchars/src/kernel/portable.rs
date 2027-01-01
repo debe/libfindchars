@@ -1,6 +1,7 @@
 //! Plain Rust on 16-byte arrays.
 
-use super::Simd;
+use super::{PACK, Pack, Simd, emit_packed};
+use crate::matches::Sink;
 use crate::plan::Group;
 
 pub(crate) struct Portable;
@@ -20,7 +21,6 @@ fn truth(b: bool) -> u8 {
 /// Truth values are lanes of 0xFF or 0x00.
 impl Simd for Portable {
     const WIDTH: usize = W;
-    const BITS_PER_LANE: u32 = 1;
     type V = [u8; W];
     type M = [u8; W];
 
@@ -102,9 +102,43 @@ impl Simd for Portable {
         })
     }
     #[inline(always)]
+    unsafe fn any_lane(v: [u8; W]) -> bool {
+        u128::from_ne_bytes(v) != 0
+    }
+    #[inline(always)]
     unsafe fn bits(v: [u8; W]) -> u64 {
         v.iter()
             .enumerate()
             .fold(0, |bits, (i, &b)| bits | (((b != 0) as u64) << i))
+    }
+    #[inline(always)]
+    unsafe fn emit(v: [u8; W], base: usize, out: &mut Sink<'_>) {
+        // SAFETY: forwarded.
+        unsafe { emit_packed::<Self>(v, base, out) }
+    }
+}
+
+impl Pack for Portable {
+    type Eight = [u8; 8];
+
+    #[inline(always)]
+    unsafe fn eight(v: [u8; W], k: usize) -> [u8; 8] {
+        std::array::from_fn(|i| v[8 * k + i])
+    }
+    #[inline(always)]
+    unsafe fn pack(
+        lanes: [u8; 8],
+        mask: usize,
+        base: usize,
+        positions: *mut usize,
+        targets: *mut u8,
+    ) {
+        for (i, &lane) in PACK[mask].iter().enumerate() {
+            // SAFETY: `i` and `lane` are below 8.
+            unsafe {
+                *positions.add(i) = base + lane as usize;
+                *targets.add(i) = lanes[lane as usize];
+            }
+        }
     }
 }

@@ -106,6 +106,6 @@ Without more, a rule keeps the match and stays in its state. Add what should hap
 
 - 1024 levels, 64 states and 16 symbols. Deeper input is reported, never misread.
 - An automaton reads one character at a time. It does not know what a number or a date looks like. TOML's multi-line strings (`"""`) need more states, one for each quote in a row.
-- It costs time at every match. On TOML-like text where every fourth byte matches, Rust reads 1.1 GB/s instead of 3.1 without one on an i7-11850H, and 0.6 instead of 1.0 on an M1 Pro. If [doubled quotes](../quotes-and-filters/) are all you need, `suppress_quoted` is faster. Both together work too; the quotes come first.
+- It costs time at every match. On TOML-like text where every fourth byte matches, Rust reads 1.4 GB/s instead of 6.3 without one on an i7-11850H, and 1.0 instead of 2.5 on an M1 Pro. If [doubled quotes](../quotes-and-filters/) are all you need, `suppress_quoted` is faster. Both together work too; the quotes come first.
 
 [Proved](../../proofs/requirements/#vpa-022): for every automaton and every input, the result is the same as following the rules one byte at a time. And every *visibly pushdown automaton* [can be written](../../proofs/requirements/#vpa-021) this way. [What that is](../../how-it-works/nesting/).

@@ -31,11 +31,30 @@ def vextq_u8 (n : Nat) (a b : Q) : Q := .of fun i =>
   if n + i < 16 then a.lane (n + i) else b.lane (n + i - 16)
 def vminvq_u8 (a : Q) : Byte := (List.range 16).foldl (fun m i => if m < a.lane i then m else a.lane i) 0xFF
 def vmaxvq_u8 (a : Q) : Byte := (List.range 16).foldl (fun m i => if m < a.lane i then a.lane i else m) 0
-/-- Bit `j` of 16-bit lane `k`, with `vreinterpretq_u16_u8`. -/
-def halfBit (a : Q) (k j : Nat) : Bool := (a.lane (2 * k + j / 8)).getLsbD (j % 8)
-/-- `vshrn_n_u16::<4>`, then `vreinterpret_u64_u8`: byte `k` of the result is
-bits 4 to 11 of 16-bit lane `k`. -/
-def vshrn_n_u16_4 (a : Q) : BitVec 64 := ofBits (fun j => halfBit a (j / 8) (j % 8 + 4)) 64
+/-- Sums of neighbours: those of `a`, then those of `b`. -/
+def vpaddq_u8 (a b : Q) : Q := .of fun i =>
+  if i < 8 then a.lane (2 * i) + a.lane (2 * i + 1)
+  else b.lane (2 * (i - 8)) + b.lane (2 * (i - 8) + 1)
+/-- `vdupq_n_u64`, then `vreinterpretq_u8_u64`. -/
+def vdupq_n_u64 (x : BitVec 64) : Q := .of fun i => x.extractLsb' (i % 8 * 8) 8
+/-- `vgetq_lane_u16::<0>` after `vreinterpretq_u16_u8`. -/
+def vgetq_lane_u16_0 (a : Q) : BitVec 16 := a.lane 1 ++ a.lane 0
+
+/-! For `pack`. Lanes wider than a byte are numbers: widening never changes them,
+and no input has 2^64 bytes. -/
+
+def vget_low_u8 (a : Q) : Reg 8 := .of a.lane
+def vget_high_u8 (a : Q) : Reg 8 := .of fun i => a.lane (8 + i)
+def vtbl1_u8 (t idx : Reg 8) : Reg 8 := .of fun i =>
+  if (idx.lane i).toNat < 8 then t.lane (idx.lane i).toNat else 0
+def vmovl_u8 (a : Reg 8) : Nat → Nat := fun i => (a.lane i).toNat
+def vmovl_u16 (a : Nat → Nat) : Nat → Nat := a
+def vget_low_u16 (a : Nat → Nat) : Nat → Nat := a
+def vget_high_u16 (a : Nat → Nat) : Nat → Nat := fun i => a (4 + i)
+def vget_low_u32 (a : Nat → Nat) : Nat → Nat := a
+def vget_high_u32 (a : Nat → Nat) : Nat → Nat := fun i => a (2 + i)
+/-- `vaddw_u32`, with `base` in both lanes of the first operand. -/
+def vaddw_u32 (base : Nat) (a : Nat → Nat) : Nat → Nat := fun i => base + a i
 
 /-! ## `impl Simd for Neon` -/
 
@@ -48,7 +67,26 @@ def shiftXor (d : Nat) (m : Q) : Q := veorq_u8 m (vextq_u8 (16 - d) (vdupq_n_u8 
 
 def prefixXor (m : Q) : Q := shiftXor 8 (shiftXor 4 (shiftXor 2 (shiftXor 1 m)))
 
-def bits (v : Q) : BitVec 64 := vshrn_n_u16_4 (vtstq_u8 v v) &&& 0x1111111111111111
+def bits (v : Q) : BitVec 64 :=
+  let sum := vandq_u8 (vtstq_u8 v v) (vdupq_n_u64 0x8040201008040201)
+  let sum := vpaddq_u8 sum sum
+  let sum := vpaddq_u8 sum sum
+  let sum := vpaddq_u8 sum sum
+  (vgetq_lane_u16_0 sum).setWidth 64
+
+/-- `eight`, then `pack`, with its four stores of two positions. -/
+def pack (v : Q) (k mask base : Nat) : Room (Nat × Byte) :=
+  let lanes := if k = 0 then vget_low_u8 v else vget_high_u8 v
+  let index : Reg 8 := .of (packTable mask)
+  let targets := vtbl1_u8 lanes index
+  let index := vmovl_u8 index
+  let low := vmovl_u16 (vget_low_u16 index)
+  let high := vmovl_u16 (vget_high_u16 index)
+  fun i => (
+    if i < 2 then vaddw_u32 base (vget_low_u32 low) i
+    else if i < 4 then vaddw_u32 base (vget_high_u32 low) (i - 2)
+    else if i < 6 then vaddw_u32 base (vget_low_u32 high) (i - 4)
+    else vaddw_u32 base (vget_high_u32 high) (i - 6), targets.lane i)
 
 /-! ## Truth values stay 0x00 or 0xFF -/
 
@@ -111,7 +149,7 @@ def isa : Isa where
   any m := vmaxvq_u8 m.1 != 0
   last m := m.1.lane 15 != 0
   prefixXor m := .of (prefixXor m.1) _ (prefixXor_lane m)
-  emit v base := emitBits 4 v.lane base (bits v)
+  emit v base := emitPacked 16 (pack v) (vmaxvq_u8 v != 0) (bits v) base
 
 theorem min_fold (l : List Nat) (t : Nat → Bool) (f : Nat → Byte) (h : ∀ i, f i = ofBool (t i))
     (a : Bool) : l.foldl (fun m i => if m < f i then m else f i) (ofBool a) =
@@ -168,19 +206,88 @@ theorem lookup_lane (v : Q) (g : Group) (h : g.check 16 = true) (i : Nat) (hi : 
     simp
   · rfl
 
-theorem spread_mask : ∀ j < 64, BitVec.getLsbD (0x1111111111111111 : BitVec 64) j = decide (j % 4 = 0) := by
-  decide
+theorem max_ne_zero (v : Q) : (vmaxvq_u8 v != 0) = true ↔ ∃ i < 16, v.lane i ≠ 0 := by
+  have fold : ∀ (l : List Nat) (a : Byte),
+      l.foldl (fun m i => if m < v.lane i then v.lane i else m) a ≠ 0 ↔
+        a ≠ 0 ∨ ∃ i ∈ l, v.lane i ≠ 0 := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons x l ih =>
+      intro a
+      rw [List.foldl_cons, ih]
+      have zero : ∀ b : Byte, b ≠ 0 ↔ 0 < b.toNat := fun b => by
+        rw [Nat.pos_iff_ne_zero, ne_eq, ne_eq, ← BitVec.toNat_inj]; rfl
+      have : (if a < v.lane x then v.lane x else a) ≠ 0 ↔ a ≠ 0 ∨ v.lane x ≠ 0 := by
+        rw [zero, zero, zero]
+        split
+        · next h => rw [BitVec.lt_def] at h; omega
+        · next h => rw [BitVec.lt_def] at h; omega
+      rw [this]
+      simp [or_assoc]
+  rw [bne_iff_ne, vmaxvq_u8, fold]
+  simp
 
-theorem bits_spec (v : Q) (j : Nat) (hj : j < 64) :
-    (bits v).getLsbD j = (decide (j % 4 = 0) && v.lane (j / 4) != 0) := by
-  unfold bits vshrn_n_u16_4
-  rw [BitVec.getLsbD_and, getLsbD_ofBits, spread_mask j hj]
-  by_cases h4 : j % 4 = 0
-  · unfold halfBit vtstq_u8
-    have e : 2 * (j / 8) + (j % 8 + 4) / 8 = j / 4 := by omega
-    rw [e, Reg.lane_compare _ _ _ _ (by omega), getLsbD_ofBool _ _ (by omega)]
-    simp [h4, hj]
-  · simp [h4]
+/-- Eight lanes with a bit of their own each add up to a byte of truth values. -/
+theorem sum_bits : ∀ a b c d e f g h : Bool, ∀ j < 8,
+    (((ofBool a &&& 1) + (ofBool b &&& 2) + ((ofBool c &&& 4) + (ofBool d &&& 8)) +
+      ((ofBool e &&& 16) + (ofBool f &&& 32) + ((ofBool g &&& 64) + (ofBool h &&& 128)))) : Byte).getLsbD j =
+      [a, b, c, d, e, f, g, h].getD j false := by decide
+
+theorem bits_spec (v : Q) (j : Nat) (hj : j < 16) : (bits v).getLsbD j = (v.lane j != 0) := by
+  have one : ∀ i < 16, (vandq_u8 (vtstq_u8 v v) (vdupq_n_u64 0x8040201008040201)).lane i =
+      ofBool (v.lane i != 0) &&& (0x8040201008040201 : BitVec 64).extractLsb' (i % 8 * 8) 8 := by
+    intro i hi
+    unfold vandq_u8 Reg.and vtstq_u8 vdupq_n_u64
+    rw [Reg.lane_of _ hi, Reg.lane_compare _ _ _ i hi, Reg.lane_of _ hi, BitVec.and_self]
+  have add : ∀ (a : Q), ∀ i < 8, (vpaddq_u8 a a).lane i = a.lane (2 * i) + a.lane (2 * i + 1) := by
+    intro a i hi
+    rw [vpaddq_u8, Reg.lane_of _ (by omega), if_pos hi]
+  unfold bits vgetq_lane_u16_0
+  simp only
+  rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_append]
+  by_cases h : j < 8
+  · have := sum_bits (v.lane 0 != 0) (v.lane 1 != 0) (v.lane 2 != 0) (v.lane 3 != 0)
+      (v.lane 4 != 0) (v.lane 5 != 0) (v.lane 6 != 0) (v.lane 7 != 0) j h
+    simp only [h, if_true, show j < 64 by omega, decide_true, Bool.true_and]
+    rw [add _ 0 (by omega), add _ 0 (by omega), add _ 1 (by omega), add _ 0 (by omega),
+      add _ 1 (by omega), add _ 2 (by omega), add _ 3 (by omega)]
+    simp only [Nat.mul_zero, Nat.zero_add, Nat.reduceMul, Nat.reduceAdd]
+    rw [one 0 (by omega), one 1 (by omega), one 2 (by omega), one 3 (by omega), one 4 (by omega),
+      one 5 (by omega), one 6 (by omega), one 7 (by omega)]
+    refine Eq.trans this ?_
+    have : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+  · have := sum_bits (v.lane 8 != 0) (v.lane 9 != 0) (v.lane 10 != 0) (v.lane 11 != 0)
+      (v.lane 12 != 0) (v.lane 13 != 0) (v.lane 14 != 0) (v.lane 15 != 0) (j - 8) (by omega)
+    simp only [h, if_false, show j < 64 by omega, decide_true, Bool.true_and]
+    rw [add _ 1 (by omega), add _ 2 (by omega), add _ 3 (by omega), add _ 4 (by omega),
+      add _ 5 (by omega), add _ 6 (by omega), add _ 7 (by omega)]
+    simp only [Nat.reduceMul, Nat.reduceAdd]
+    rw [one 8 (by omega), one 9 (by omega), one 10 (by omega), one 11 (by omega),
+      one 12 (by omega), one 13 (by omega), one 14 (by omega), one 15 (by omega)]
+    refine Eq.trans this ?_
+    have : j = 8 ∨ j = 9 ∨ j = 10 ∨ j = 11 ∨ j = 12 ∨ j = 13 ∨ j = 14 ∨ j = 15 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+theorem pack_spec (v : Q) : Packs 16 v.lane (pack v) := by
+  intro k hk mask base i hi
+  have lt := picked_lt mask i
+  have index : ∀ j < 8, ((.of (packTable mask) : Reg 8).lane j).toNat = (picked mask).getD j 0 :=
+    fun j hj => by rw [Reg.lane_of _ hj, packTable_toNat]
+  refine Prod.ext ?_ ?_
+  · simp only [pack, vaddw_u32, vget_low_u32, vget_high_u32, vget_low_u16, vget_high_u16,
+      vmovl_u16, vmovl_u8]
+    have : i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 := by omega
+    rcases this with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      simp only [Nat.reduceLT, if_true, if_false, Nat.reduceSub, Nat.reduceAdd] <;>
+      rw [index _ (by omega)]
+  · simp only [pack, vtbl1_u8]
+    rw [Reg.lane_of _ hi, index i hi, if_pos lt]
+    have : k = 0 ∨ k = 1 := by omega
+    rcases this with rfl | rfl
+    · rw [if_pos rfl, vget_low_u8, Reg.lane_of _ lt]; simp
+    · rw [if_neg (by decide), vget_high_u8, Reg.lane_of _ lt]
 
 theorem lawful : isa.Lawful where
   pos := by decide
@@ -202,9 +309,6 @@ theorem lawful : isa.Lawful where
     show (m.1.lane 15 != 0) = m.truth 15
     rw [lane_eq_ofBool, ofBool_ne_zero]
   prefixXor m i hi := Mask.truth_of (h := prefixXor_lane m) i hi
-  emit v base := by
-    refine emitBits_correct 4 isa (by decide) (by decide) v base (bits v) fun j hj => ?_
-    rw [bits_spec v j hj, decide_eq_true (show j < isa.W * 4 from hj), Bool.true_and]
-    rfl
+  emit v base := emitPacked_correct (by decide) (pack_spec v) (max_ne_zero v) (bits_spec v) base
 
 end Findchars.Rust.Neon

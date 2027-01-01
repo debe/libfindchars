@@ -60,6 +60,7 @@ impl Backend {
                     && is_x86_feature_detected!("avx512vbmi")
                     && is_x86_feature_detected!("avx512vbmi2")
                     && is_x86_feature_detected!("pclmulqdq")
+                    && is_x86_feature_detected!("popcnt")
             }
             #[cfg(target_arch = "x86_64")]
             Self::Avx2 => is_x86_feature_detected!("avx2"),
@@ -111,8 +112,6 @@ pub(crate) unsafe fn find(backend: Backend, plan: &Plan, data: &[u8], matches: &
 /// Methods may only run on a CPU with the instruction set's features.
 pub(crate) trait Simd {
     const WIDTH: usize;
-    /// Distance between the bits of neighbouring lanes in [`bits`](Self::bits).
-    const BITS_PER_LANE: u32;
     type V: Copy;
     type M: Copy;
 
@@ -143,33 +142,97 @@ pub(crate) trait Simd {
     /// Lane `i` becomes `m[0] ^ m[1] ^ … ^ m[i]`.
     unsafe fn prefix_xor(m: Self::M) -> Self::M;
 
-    /// Bit `i * BITS_PER_LANE` is set exactly when lane `i` is not zero.
+    /// Whether any lane is not zero. May be cheaper than [`bits`](Self::bits).
+    unsafe fn any_lane(v: Self::V) -> bool;
+    /// Bit `i` is set exactly when lane `i` is not zero.
     unsafe fn bits(v: Self::V) -> u64;
-
     /// Appends the non-zero lanes of `v`, whose lane 0 is at offset `base`.
-    #[inline(always)]
-    unsafe fn emit(v: Self::V, base: usize, out: &mut Sink<'_>) {
-        // SAFETY: at most WIDTH lanes are written into WIDTH reserved places.
-        unsafe {
-            let mut bits = Self::bits(v);
-            if bits == 0 {
-                return;
-            }
-            let mut lanes = [0u8; MAX_WIDTH];
-            Self::store(lanes.as_mut_ptr(), v);
-            let (positions, targets) = out.reserve(Self::WIDTH);
-            let mut n = 0;
-            while bits != 0 {
-                let lane = (bits.trailing_zeros() / Self::BITS_PER_LANE) as usize;
-                *positions.add(n) = base + lane;
-                *targets.add(n) = *lanes.get_unchecked(lane & (MAX_WIDTH - 1));
-                n += 1;
-                bits &= bits - 1;
-            }
-            out.advance(n);
+    ///
+    /// How many there are is hard to predict, so writing should not branch on it.
+    unsafe fn emit(v: Self::V, base: usize, out: &mut Sink<'_>);
+}
+
+/// Moving matches together with the table [`PACK`], 8 lanes at a time.
+///
+/// # Safety
+/// As for [`Simd`].
+pub(crate) trait Pack: Simd {
+    type Eight: Copy;
+    /// The 8 lanes of `v` from lane `8 * k`.
+    unsafe fn eight(v: Self::V, k: usize) -> Self::Eight;
+    /// Writes a match for each bit `i` set in `mask`, in ascending order, at
+    /// position `base + i` with the target in lane `i`. Always writes 8 of each;
+    /// those after the last match have no meaning.
+    ///
+    /// `positions` and `targets` must be writable for 8 elements, and `mask`
+    /// below 256.
+    unsafe fn pack(
+        lanes: Self::Eight,
+        mask: usize,
+        base: usize,
+        positions: *mut usize,
+        targets: *mut u8,
+    );
+}
+
+/// [`Simd::emit`] for instruction sets with [`Pack`].
+///
+/// # Safety
+/// The CPU must support `S`.
+#[inline(always)]
+unsafe fn emit_packed<S: Pack>(v: S::V, base: usize, out: &mut Sink<'_>) {
+    // SAFETY: before each `pack`, `n` is at most the number of lanes before it.
+    // So the 8 places it writes are among the WIDTH reserved ones.
+    unsafe {
+        if !S::any_lane(v) {
+            return;
         }
+        let bits = S::bits(v);
+        let (positions, targets) = out.reserve(S::WIDTH);
+        let mut n = 0;
+        for k in 0..S::WIDTH / 8 {
+            let mask = (bits >> (8 * k)) as usize & 0xFF;
+            S::pack(
+                S::eight(v, k),
+                mask,
+                base + 8 * k,
+                positions.add(n),
+                targets.add(n),
+            );
+            n += COUNT[mask] as usize;
+        }
+        out.advance(n);
     }
 }
+
+/// `PACK[mask]` starts with the numbers of the bits set in `mask`, ascending.
+static PACK: [[u8; 8]; 256] = {
+    let mut table = [[0; 8]; 256];
+    let mut mask = 0;
+    while mask < 256 {
+        let (mut bit, mut n) = (0, 0);
+        while bit < 8 {
+            if mask >> bit & 1 != 0 {
+                table[mask][n] = bit;
+                n += 1;
+            }
+            bit += 1;
+        }
+        mask += 1;
+    }
+    table
+};
+
+/// The number of bits set. Arm has no instruction for it on integer registers.
+static COUNT: [u8; 256] = {
+    let mut table = [0; 256];
+    let mut mask = 0;
+    while mask < 256 {
+        table[mask] = (mask as u8).count_ones() as u8;
+        mask += 1;
+    }
+    table
+};
 
 /// `VALID[MAX_WIDTH - n..]` starts with `n` bytes of 0xFF, then zeroes.
 static VALID: [u8; 2 * MAX_WIDTH] = {

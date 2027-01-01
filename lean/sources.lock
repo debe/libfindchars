@@ -8,12 +8,13 @@ c5f091b227196e5b  Solve  rust/findchars/src/solve/mod.rs
 074aad4642bb85fa  Solve  java/libfindchars/src/main/java/org/knownhosts/libfindchars/Solver.java
 8c63b9fe7c9b3c96  Solve  java/libfindchars/src/main/java/org/knownhosts/libfindchars/DirectSolver.java
 7f78d76aa46bdcb3  Tables  java/libfindchars/src/main/java/org/knownhosts/libfindchars/GroupTable.java
-681f37448da184e5  Rust.Loop  rust/findchars/src/kernel/mod.rs
+5c03dcbbd98b8ed5  Pack  java/libfindchars/src/main/java/org/knownhosts/libfindchars/PackTable.java
+c5a7d5f81a6b1c1c  Rust.Loop  rust/findchars/src/kernel/mod.rs
 329f9f1a1923214a  Rust.Loop  rust/findchars/src/matches.rs
-4f6980f2e0874258  Rust.Neon  rust/findchars/src/kernel/neon.rs
-3074d21cb8d4d26f  Rust.Avx2  rust/findchars/src/kernel/avx2.rs
-81e59afc68b906de  Rust.Avx512  rust/findchars/src/kernel/avx512.rs
-8a972c6e82eff232  Rust.Portable  rust/findchars/src/kernel/portable.rs
+4bd7af437576d970  Rust.Neon  rust/findchars/src/kernel/neon.rs
+247effa6fe9bbb23  Rust.Avx2  rust/findchars/src/kernel/avx2.rs
+23196b11913881a9  Rust.Avx512  rust/findchars/src/kernel/avx512.rs
+b6043670f6a659bd  Rust.Portable  rust/findchars/src/kernel/portable.rs
 341c8d842d960f74  Csv  rust/findchars-csv/src/lib.rs
 3c29bcf277a4bffc  Csv  java/libfindchars-csv/src/main/java/org/knownhosts/libfindchars/csv/CsvParser.java
 d81f849eb1c1c0c9  Csv  java/libfindchars-csv/src/main/java/org/knownhosts/libfindchars/csv/Csv.java
@@ -21,6 +22,6 @@ d81f849eb1c1c0c9  Csv  java/libfindchars-csv/src/main/java/org/knownhosts/libfin
 945198b6ac449b9a  Vpa.Pushdown  rust/findchars/src/automaton.rs
 78c476acbc5acb12  Vpa.Pushdown  java/libfindchars/src/main/java/org/knownhosts/libfindchars/Automaton.java
 236bcd7610768e61  Vpa.Pushdown  java/libfindchars/src/main/java/org/knownhosts/libfindchars/AutomatonTable.java
-18706e0a72078a39  Java.Loop  java/libfindchars/src/main/java/org/knownhosts/libfindchars/ScanLoop.java
+e394f5050a38fd83  Java.Loop  java/libfindchars/src/main/java/org/knownhosts/libfindchars/ScanLoop.java
 f521b36642dee78b  Java.Loop  java/libfindchars/src/main/java/org/knownhosts/libfindchars/ScanPlan.java
 354a99e2be3c5f3d  Java.Loop  java/libfindchars/src/main/java/org/knownhosts/libfindchars/Matches.java

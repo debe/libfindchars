@@ -19,10 +19,6 @@ def cmp_mask (f : Byte → Byte → Bool) (a b : Z) : BitVec 64 :=
 /-- `vpermb`: the low six bits of each index select one of 64 bytes. -/
 def permutexvar_epi8 (idx t : Z) : Z := .of fun i => t.lane ((idx.lane i).toNat % 64)
 def maskz_mov_epi8 (m : BitVec 64) (v : Z) : Z := .of fun i => if m.getLsbD i then v.lane i else 0
-/-- The selected bytes, moved together. The zeroes that follow are left out,
-because they are never read. -/
-def maskz_compress_epi8 (m : BitVec 64) (v : Z) : List Byte :=
-  ((List.range 64).filter m.getLsbD).map v.lane
 /-- The low half of a carry-less product. -/
 def clmul_low (a b : BitVec 64) : BitVec 64 :=
   ofBits (fun i => (List.range (i + 1)).foldl (fun x j => x ^^ (a.getLsbD j && b.getLsbD (i - j))) false) 64
@@ -34,9 +30,10 @@ def lookup (v : Z) (g : Group) : Z :=
 
 def bits (v : Z) : BitVec 64 := cmp_mask (fun a b => a &&& b != 0) v v
 
-/-- Offsets come from the bits, targets from the compressed lanes. -/
+/-- `_mm512_cvtepu8_epi64` takes each byte as a number. Positions are numbers,
+because no input has 2^64 bytes. -/
 def emit (v : Z) (base : Nat) : List (Nat × Byte) :=
-  ((emitBits 1 v.lane base (bits v)).map (·.1)).zip (maskz_compress_epi8 (bits v) v)
+  emitCompressed v (bits v != 0) (bits v).getLsbD BitVec.toNat base
 
 def isa : Isa where
   W := 64
@@ -91,18 +88,6 @@ theorem prefixXor_bit (m : BitVec 64) (i : Nat) (hi : i < 64) :
   have := List.mem_range.mp hj
   rw [ones_bit 64 (i - j) (by omega), Bool.and_true]
 
-theorem emit_correct (v : Z) (base : Nat) : emit v base = emitLanes base (isa.lanes v) := by
-  have e := emitBits_correct 1 isa (by decide) (by decide) v base (bits v) (fun j hj => by
-    rw [bits, cmp_bit _ _ _ j hj, BitVec.and_self]
-    have : j < isa.W * 1 := hj
-    simp only [this, Nat.mod_one, Nat.div_one, decide_true, Bool.true_and]
-    rfl)
-  rw [← e]
-  show ((emitBits 1 v.lane base (bits v)).map (·.1)).zip (maskz_compress_epi8 (bits v) v) =
-    emitBits 1 v.lane base (bits v)
-  rw [emitBits_eq, maskz_compress_epi8, List.map_map, List.zip_map']
-  simp
-
 theorem all_spec (m : BitVec 64) : (m == BitVec.allOnes 64) = true ↔ ∀ i < 64, m.getLsbD i = true := by
   rw [beq_iff_eq]
   constructor
@@ -119,6 +104,16 @@ theorem any_spec (m : BitVec 64) : (m != 0) = true ↔ ∃ i < 64, m.getLsbD i =
       have := BitVec.ctz_lt_iff_ne_zero.mpr h; simpa [BitVec.lt_def] using this,
       BitVec.getLsbD_true_ctz_of_ne_zero h⟩
   · rintro ⟨i, _, ht⟩ h; rw [h] at ht; simp at ht
+
+theorem emit_correct (v : Z) (base : Nat) : emit v base = emitLanes base (isa.lanes v) := by
+  have bit : ∀ i < 64, (bits v).getLsbD i = (v.lane i != 0) := fun i hi => by
+    rw [bits, cmp_bit _ _ _ i hi, BitVec.and_self]
+  refine emitCompressed_correct (by decide) (by decide) v ?_ bit (fun i hi => ?_) base
+  · rw [any_spec]
+    constructor
+    · rintro ⟨i, hi, h⟩; exact ⟨i, hi, by simpa [bit i hi] using h⟩
+    · rintro ⟨i, hi, h⟩; exact ⟨i, hi, by simpa [bit i hi] using h⟩
+  · rw [BitVec.toNat_ofNat]; omega
 
 theorem last_spec (m : BitVec 64) : (m >>> 63 != 0) = m.getLsbD 63 := by
   have h := m.isLt
