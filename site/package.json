@@ -16,5 +16,9 @@
     "@fontsource/familjen-grotesk": "^6.0.2",
     "@fontsource/jetbrains-mono": "^6.0.2",
     "astro": "^7.5.5"
+  },
+  "overrides": {
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.0"
   }
 }
