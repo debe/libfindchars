@@ -63,6 +63,11 @@ pub enum BuildError {
         /// What was wrong with the answer.
         reason: String,
     },
+    /// The rules of an automaton contradict each other or are incomplete.
+    InvalidAutomaton {
+        /// Which rule, and what is wrong with it.
+        reason: String,
+    },
     /// Saved tables are damaged or belong to another configuration.
     InvalidTables {
         /// What does not fit.
@@ -85,6 +90,8 @@ impl BuildError {
             Self::SolverUnavailable { .. } => "FC009",
             Self::SolverFailed { .. } => "FC010",
             Self::InvalidTables { .. } => "FC011",
+            // FC012 exists only in Java: the Vector API is not enabled.
+            Self::InvalidAutomaton { .. } => "FC013",
         }
     }
 }
@@ -129,7 +136,8 @@ impl std::fmt::Display for BuildError {
             ),
             Self::UnknownTarget { name } => write!(
                 f,
-                "the filter refers to target '{name}', which is not declared; check the spelling"
+                "the filter or automaton refers to target '{name}', which is not declared; check the \
+                 spelling"
             ),
             Self::UnsupportedBackend { backend } => write!(
                 f,
@@ -148,6 +156,7 @@ impl std::fmt::Display for BuildError {
                 "z3 gave no usable answer: {reason}. Set FINDCHARS_SMT_DUMP to a directory to \
                  record its input and output"
             ),
+            Self::InvalidAutomaton { reason } => write!(f, "invalid automaton: {reason}"),
             Self::InvalidTables { reason } => write!(
                 f,
                 "the saved tables do not fit this configuration: {reason}. Regenerate them with \

@@ -133,5 +133,5 @@ jobs:
         run: python3 ../scripts/lean-sources.py
       - name: The shared cases are up to date
         run: |
-          lake exe corpus ../spec/corpus/scan.txt
+          lake exe corpus ../spec/corpus/scan.txt ../spec/corpus/automaton.txt
           git diff --exit-code ../spec/corpus

@@ -40,7 +40,7 @@ for (Match m : engine.find(data, matches)) { /* m.position(), m.target() */ }
 2. **Positions are byte offsets**, never indices into a Java `String`. Search the bytes you slice later.
 3. **One target per meaning.** Whitespace is one `bytes("space", " \t\r\n")`, not four targets.
 4. **Targets must not overlap.** `5` next to `0`–`9` is error FC006; split the range.
-5. **`suppress_quoted` / `suppressQuoted` knows doubled quotes only.** With backslash escapes, as in JSON, write a filter.
+5. **`suppress_quoted` / `suppressQuoted` knows doubled quotes only.** For backslash escapes, nesting or comments, as in JSON and TOML, give the engine an `Automaton` of `Rule`s (1024 levels), and check `matches.ending()`. See the guide *Nesting and strings*.
 6. **Check the need for z3.** More than 4 single-byte targets need the z3 program while building on Arm, 5 on AVX2, 6 on AVX-512. A set counts once per rectangle in the 16×16 byte grid; `" \t\r\n"` counts twice. For production, commit solved tables: `solve_tables()` / `solveTables()`, then `tables(…)`.
 7. **Read the error.** Every message starts with a code and states the remedy.
 

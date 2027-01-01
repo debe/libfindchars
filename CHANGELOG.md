@@ -24,6 +24,8 @@ A new API for both languages. Nothing of 0.x is compatible.
 
 ### Added
 - Solved tables can be saved and used without z3, by both languages.
+- `Automaton`: rules with states and a stack of up to 1024 levels, for nesting,
+  strings, escaped quotes and comments. Proved to do what the rules say.
 - Every build error has a stable code and states its remedy.
 - `lean/` specifies the library and proves that every backend finds exactly what a
   naive search finds.

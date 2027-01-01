@@ -21,6 +21,7 @@ public final class EngineBuilder {
     private int vectorBits;
     private String quote;
     private ChunkFilter filter;
+    private Automaton automaton;
     private Tables tables;
 
     EngineBuilder() {
@@ -100,8 +101,8 @@ public final class EngineBuilder {
     /// Drops all matches between pairs of the target `quote`.
     ///
     /// The quotes themselves are kept. A doubled quote closes and reopens, so
-    /// CSV's `""` works. Backslash escapes are not recognised. Replaces an
-    /// earlier filter.
+    /// CSV's `""` works. Backslash escapes are not recognised; an [#automaton]
+    /// can do that. Replaces an earlier filter.
     ///
     /// @param quote name of the target that opens and closes
     /// @return this builder
@@ -118,6 +119,16 @@ public final class EngineBuilder {
     public EngineBuilder filter(ChunkFilter filter) {
         this.filter = Objects.requireNonNull(filter, "filter");
         this.quote = null;
+        return this;
+    }
+
+    /// Runs an automaton over the matches that remain after the filter. Replaces
+    /// an earlier automaton.
+    ///
+    /// @param automaton the automaton
+    /// @return this builder
+    public EngineBuilder automaton(Automaton automaton) {
+        this.automaton = Objects.requireNonNull(automaton, "automaton");
         return this;
     }
 
@@ -174,10 +185,12 @@ public final class EngineBuilder {
                 throw BuildException.unknownTarget(quote);
             }
         }
+        var table = automaton == null ? null
+                : automaton.compile(targets.stream().map(Target::name).toList());
         if (ModuleLayer.boot().findModule("jdk.incubator.vector").isEmpty()) {
             throw BuildException.vectorModuleMissing();
         }
-        return Vectors.build(targets, vectorBits, quoteStored, filter, tables);
+        return Vectors.build(targets, vectorBits, quoteStored, filter, tables, table);
     }
 
     /// The part that needs the Vector API. A class of its own, so that loading
@@ -185,7 +198,7 @@ public final class EngineBuilder {
     private static final class Vectors {
 
         static Engine build(List<Target> targets, int vectorBits, int quote, ChunkFilter filter,
-                Tables tables) {
+                Tables tables, AutomatonTable automaton) {
             var species = species(vectorBits);
             int width = species.length();
             var needs = Needs.of(targets);
@@ -196,7 +209,8 @@ public final class EngineBuilder {
                     Scanner.of(ScanPlan.of(species, needs, rounds, quote, filter)),
                     targets.stream().map(Target::name).toList(),
                     species.vectorBitSize(),
-                    rounds.stream().mapToInt(List::size).sum());
+                    rounds.stream().mapToInt(List::size).sum(),
+                    automaton);
         }
 
         private static VectorSpecies<Byte> species(int bits) {

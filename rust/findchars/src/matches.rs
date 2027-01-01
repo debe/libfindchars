@@ -1,6 +1,6 @@
 //! Match storage and iteration.
 
-use crate::TargetId;
+use crate::{Ending, TargetId};
 
 /// One match: where, and which target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22,6 +22,7 @@ pub struct Match {
 pub struct Matches {
     positions: Vec<usize>,
     lanes: Vec<u8>,
+    ending: Option<Ending>,
 }
 
 impl Matches {
@@ -35,6 +36,7 @@ impl Matches {
         Self {
             positions: Vec::with_capacity(capacity),
             lanes: Vec::with_capacity(capacity),
+            ending: None,
         }
     }
 
@@ -78,11 +80,29 @@ impl Matches {
         self.into_iter()
     }
 
+    /// How the engine's [`Automaton`](crate::Automaton) ended the last scan, or
+    /// `None` if it has none.
+    #[inline]
+    pub fn ending(&self) -> Option<Ending> {
+        self.ending
+    }
+
+    pub(crate) fn parts(&mut self) -> (&mut [usize], &mut [u8]) {
+        (&mut self.positions, &mut self.lanes)
+    }
+
+    pub(crate) fn finish_automaton(&mut self, kept: usize, ending: Ending) {
+        self.positions.truncate(kept);
+        self.lanes.truncate(kept);
+        self.ending = Some(ending);
+    }
+
     /// Starts writing from the beginning.
     #[inline]
     pub(crate) fn sink(&mut self) -> Sink<'_> {
         self.positions.clear();
         self.lanes.clear();
+        self.ending = None;
         let capacity = self.positions.capacity().min(self.lanes.capacity());
         Sink {
             matches: self,

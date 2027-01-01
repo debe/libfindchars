@@ -69,6 +69,8 @@ for (Match m : engine.find(data, matches)) {
 - **Proved.** On every backend, an engine returns exactly what a naive search returns, for
   every configuration and input. [Lean checks the proof](lean/README.md) of a model of the
   algorithms, down to single instructions. What stays trusted is written down there.
+- **Knows the context.** [Rules with states and a stack](https://debe.github.io/libfindchars/guides/automata/)
+  handle nesting, strings, `\"` and comments. The proof covers every set of rules.
 - **No dependencies.** Larger configurations need the
   [z3](https://github.com/Z3Prover/z3) program while an engine is built. You can
   [save its result](https://debe.github.io/libfindchars/guides/without-z3/) and ship without it.

@@ -29,12 +29,15 @@ public final class Engine {
     private final List<String> names;
     private final int vectorBits;
     private final int groupCount;
+    private final AutomatonTable automaton;
 
-    Engine(Scanner scanner, List<String> names, int vectorBits, int groupCount) {
+    Engine(Scanner scanner, List<String> names, int vectorBits, int groupCount,
+            AutomatonTable automaton) {
         this.scanner = scanner;
         this.names = names;
         this.vectorBits = vectorBits;
         this.groupCount = groupCount;
+        this.automaton = automaton;
     }
 
     /// Starts a configuration.
@@ -65,7 +68,11 @@ public final class Engine {
     /// @param matches receives the matches; earlier contents are replaced
     /// @return `matches`, for convenience
     public Matches find(MemorySegment data, Matches matches) {
+        matches.ending = null;
         scanner.find(data, matches);
+        if (automaton != null) {
+            automaton.run(matches, data.byteSize());
+        }
         return matches;
     }
 
@@ -84,6 +91,16 @@ public final class Engine {
     /// @return the name given on the builder
     public String name(int target) {
         return names.get(target);
+    }
+
+    /// Returns the number that [Ending.Finished] reports for a state of the
+    /// automaton.
+    ///
+    /// @param name the state's name in the rules
+    /// @return its number, or empty if there is no such state
+    public OptionalInt state(String name) {
+        int index = automaton == null ? -1 : automaton.states().indexOf(name);
+        return index < 0 ? OptionalInt.empty() : OptionalInt.of(index);
     }
 
     /// {@return the number of targets}

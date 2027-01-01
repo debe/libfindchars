@@ -6,7 +6,7 @@ import sources from "../../generated/sources.js";
 export const PLACES = {
   Csv: [2.5, 0], Correct: [2.5, 1], "Vpa.PrefixScan": [4, 1],
   "Rust.Neon": [0, 2], "Rust.Avx2": [1, 2], "Rust.Avx512": [2, 2], "Rust.Portable": [3, 2], "Java.Loop": [4, 2], "Vpa.Quotes": [5, 2],
-  "Rust.X86": [1.5, 3], "Rust.Loop": [1.5, 4],
+  "Rust.X86": [1.5, 3], "Vpa.Pushdown": [3.5, 3], "Rust.Loop": [1.5, 4],
   Engine: [4.5, 4], Solve: [4, 5], Derive: [5, 5],
   Bits: [2, 6], Needs: [4.5, 6],
   Plan: [3, 7], Config: [5, 7],
@@ -17,6 +17,7 @@ export const PLACES = {
 export const LABELS = {
   Csv: "CSV parser", Correct: "Main theorem", "Vpa.PrefixScan": "VPA: xor, sum",
   "Rust.Neon": "NEON", "Rust.Avx2": "AVX2", "Rust.Avx512": "AVX-512", "Rust.Portable": "Portable", "Java.Loop": "Scan loop", "Vpa.Quotes": "VPA: quotes",
+  "Vpa.Pushdown": "VPA: any rules",
   "Rust.X86": "x86, shared", "Rust.Loop": "Scan loop",
   Engine: "Engine", Solve: "Solver", Derive: "Rounds", Bits: "Registers", Needs: "Classes",
   Plan: "Plan", Config: "Valid targets", "Vpa.Automaton": "VPA: automaton", Tables: "Tables", Utf8: "UTF-8", Spec: "Naive search",

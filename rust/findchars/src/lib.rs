@@ -55,6 +55,7 @@
 
 #![warn(missing_docs)]
 
+mod automaton;
 mod engine;
 mod error;
 mod filter;
@@ -65,6 +66,7 @@ mod solve;
 mod tables;
 mod target;
 
+pub use automaton::{Automaton, Ending, MAX_DEPTH, Rule};
 pub use engine::{Engine, EngineBuilder};
 pub use error::BuildError;
 pub use filter::{ChunkFilter, FilterState};

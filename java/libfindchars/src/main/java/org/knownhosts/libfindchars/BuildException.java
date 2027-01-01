@@ -57,7 +57,7 @@ public final class BuildException extends RuntimeException {
     }
 
     static BuildException unknownTarget(String name) {
-        return new BuildException("FC007", "the filter refers to target '" + name
+        return new BuildException("FC007", "the filter or automaton refers to target '" + name
                 + "', which is not declared; check the spelling");
     }
 
@@ -89,5 +89,9 @@ public final class BuildException extends RuntimeException {
         return new BuildException("FC012", "the JDK's Vector API is not enabled; start java with "
                 + "--add-modules jdk.incubator.vector (Maven: <argLine> of the surefire plugin for "
                 + "tests; Gradle: jvmArgs)");
+    }
+
+    static BuildException invalidAutomaton(String reason) {
+        return new BuildException("FC013", "invalid automaton: " + reason);
     }
 }

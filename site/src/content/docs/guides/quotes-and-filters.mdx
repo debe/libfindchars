@@ -40,9 +40,11 @@ Matches matches = engine.find("a,\"b,c\",d".getBytes(), new Matches());
 </TabItem>
 </Tabs>
 
-The quotes themselves are kept. A doubled quote closes and opens again, as CSV needs. **Backslash escapes are not recognised**, so this is not enough for JSON. [How it works](../../how-it-works/quotes/).
+The quotes themselves are kept. A doubled quote closes and opens again, as CSV needs. **Backslash escapes are not recognised**, so this is not enough for JSON. An [automaton](../automata/) is. [How it works](../../how-it-works/quotes/).
 
 ## Write your own filter
+
+For nesting, strings and comments, an [automaton](../automata/) is easier, and proved. A filter is for everything else.
 
 A filter sees the matches of one vector before their positions are extracted, and sets the unwanted ones to zero. This one keeps only matches outside brackets:
 

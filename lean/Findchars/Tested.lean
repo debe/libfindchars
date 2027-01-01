@@ -26,7 +26,7 @@ def reuse : Tested where
   java := ["engine010StorageGrowsAndIsReplaced"]
 
 /-- An engine has 1 to 255 targets with distinct names. Invalid configurations
-fail to build with a stable code, `FC001` to `FC012`, which never changes
+fail to build with a stable code, `FC001` to `FC013`, which never changes
 meaning. -/
 @[req "ENGINE-012"]
 def limits : Tested where
@@ -97,6 +97,20 @@ def customFilter : Tested where
 def filterState : Tested where
   rust := ["vpa_custom_filter_state_spans_chunks_but_not_scans"]
   java := ["vpaFilterStateSpansChunksButNotScans"]
+
+/-- An automaton follows at least 1024 levels. Deeper input is reported with its
+offset, and keeps the matches before it. Each scan starts with an empty stack. -/
+@[req "VPA-023"]
+def automatonDepth : Tested where
+  rust := ["vpa_023_depth_limit_is_reported"]
+  java := ["vpa023DepthLimitIsReported"]
+
+/-- Rules that contradict each other, lead to a state without rules, or exceed 64
+states or 16 symbols fail to build. -/
+@[req "VPA-024"]
+def automatonErrors : Tested where
+  rust := ["vpa_024_invalid_automata_are_rejected"]
+  java := ["vpa024InvalidAutomataAreRejected"]
 
 /-! ## Tested: CSV -/
 

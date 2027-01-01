@@ -12,7 +12,7 @@ SIMD code fails in ways that tests miss: one byte value, at one offset, on one C
 <Figure name="proofs" title="Map of the proof" text="Every box is a Lean module. Select one to see what it rests on, what rests on it, and which source files it models." />
 
 - **Rust** has one scan loop for four instruction sets. **Java** has a loop of its own, on the JDK's Vector API. In Lean they are the folders `Rust/` and `Java/`.
-- **VPA**, the folder `Vpa/`, is about [quotes and nesting](../how-it-works/nesting/): the quote filter as an automaton and as a rule about matches, and the running XOR and sum. A filter you write yourself is not covered.
+- **VPA**, the folder `Vpa/`, is about [quotes and nesting](../how-it-works/nesting/): the quote filter as an automaton and as a rule about matches, the running XOR and sum, and [any automaton](../guides/automata/) you describe with rules. A filter you write as code is not covered.
 
 ## Also proved
 
